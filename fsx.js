@@ -187,7 +187,7 @@ function startOnce(){
     const subitoFull=!C.full||Date.now()-C.full>FULL_MS;
     try{await sync(subitoFull)}
     catch(e){console.error(e);if(!firstDone){startP=null;throw e}avviso('Telegram non raggiungibile: vedi i dati dell’ultima sincronizzazione ('+tgErrText(e)+').')}
-    if(!timer)timer=setInterval(()=>{if(auto&&document.visibilityState==='visible'&&subs.size){sync(false).catch(e=>console.error(e));ritentaCopie()}},20000);
+    if(!timer)timer=setInterval(()=>{if(auto&&document.visibilityState==='visible'&&subs.size){sync(false).catch(e=>console.error(e));ritentaCopie()}},8000);
     /* a ogni accesso (una volta per sessione del browser): aggiornamento COMPLETO in secondo piano, poi allineamento delle copie su Firebase.
        Si vede subito la cache con l'aggiornamento incrementale; il completo ricostruisce tutto (anche modifiche e cancellazioni che l'incrementale non vede). */
     if(!sessFull){try{sessionStorage.setItem('pfm_full','1')}catch(e){}

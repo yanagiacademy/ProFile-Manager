@@ -37,7 +37,11 @@ async function ensureShims(log){
   if(typeof globalThis.global==='undefined')globalThis.global=globalThis;
 }
 export let shimError='';
-try{await ensureShims(()=>{})}catch(e){shimError=(e&&e.message)||String(e)}
+/* Preparazione di Buffer/process: NON blocca più il caricamento della pagina (prima ogni sezione aspettava esm.sh, fino a 20 s).
+   Parte in secondo piano solo se c'è una sessione Telegram; loadTg() la attende comunque prima di usare la libreria. */
+let shimsP=null;
+const prepShims=log=>shimsP||(shimsP=ensureShims(log).catch(e=>{shimsP=null;shimError=(e&&e.message)||String(e);throw e}));
+if(hasSession())prepShims(()=>{}).catch(()=>{});
 async function selfTest(tg,log){
   const B=globalThis.Buffer,h=tg.helpers;
   if(!h||typeof h.sha1!=='function'){log('Autotest crittografia saltato (helpers.sha1 assente)');return}
@@ -49,7 +53,7 @@ async function selfTest(tg,log){
 export function loadTg(log=()=>{}){
   if(libP)return libP;
   libP=(async()=>{
-    await ensureShims(log);
+    await prepShims(log);
     const errs=[];
     for(const u of SOURCES){
       try{

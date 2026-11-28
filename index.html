@@ -316,7 +316,7 @@ const recGet=()=>{try{return JSON.parse(localStorage.getItem(REC)||'[]')}catch(e
 const recAdd=s=>{try{localStorage.setItem(REC,JSON.stringify([s,...recGet().filter(x=>x!==s)].slice(0,4)))}catch(e){}};
 const recentiHtml=()=>{const l=recGet().filter(s=>SEC.includes(s)&&(perm(s)!=='n'||solo(s)));return l.length?`<h3 class="gt">Usate di recente</h3><div class="chips">${l.map(s=>`<button class="chip" data-s="${esc(s)}">${ic(key(s))}${esc(s)}</button>`).join('')}</div>`:''};
 function bindNav(b){
-  b.querySelectorAll('[data-s]:not([disabled])').forEach(t=>t.onclick=()=>{if(SEC.includes(t.dataset.s))recAdd(t.dataset.s);location.href=page(t.dataset.s)});
+  b.querySelectorAll('[data-s]:not([disabled])').forEach(t=>t.onclick=()=>{if(SEC.includes(t.dataset.s))recAdd(t.dataset.s);const da=t.closest('.alert')||t.classList.contains('hot')||t.classList.contains('mod');location.href=page(t.dataset.s)+(da?'?da=1':'')});
   const d=b.querySelector('details.adm');if(d){d.open=admOpen;d.ontoggle=()=>{admOpen=d.open}}}
 /* Si mostrano solo le schede a cui l'account ha accesso (niente riquadri grigi "Nessun accesso") */
 const groupHtml=g=>{const l=g[1].filter(s=>perm(s)!=='n'||solo(s));return l.length?`<h3 class="gt">${esc(g[0])}</h3><div class="grid">${l.map(tile).join('')}</div>`:''};
@@ -338,6 +338,8 @@ function alertsHtml(){
   if(perm('Archivio')!=='n'){const k=[...(items.documenti||[]),...(items.tessere||[])].filter(i=>zona(i)==='verifica').length;if(k)a.push(['Archivio',k+(k===1?' documento da verificare':' documenti da verificare')])}
   if(bvN&&(me.admin||['r','w'].includes((me.perms||{}).eventi)))a.push(['Eventi',bvN+(bvN===1?' bonifico di un atleta da verificare':' bonifici di atleti da verificare')]);
   if(esN&&(me.admin||['r','w'].includes((me.perms||{}).eventi)))a.push(['Eventi',esN+(esN===1?' iscrizione di un\'associazione esterna da confermare (bonifico da verificare)':' iscrizioni di associazioni esterne da confermare (bonifici da verificare)')]);
+  if(me.admin&&modN)a.push(['Atleti',modN+(modN===1?' modifica dei dati di un atleta da rivedere':' modifiche dei dati degli atleti da rivedere')]);
+  if(perm('Ordini')!=='n'&&ordN)a.push(['Ordini',ordN+(ordN===1?' ordine da gestire (nuovo o con bonifico da verificare)':' ordini da gestire (nuovi o con bonifico da verificare)')]);
   if(me.admin&&bkDaFare())a.push(['Backup',bk===null?'Nessun backup eseguito finora':'Ultimo backup '+giorniDa(bk)+' giorni fa']);
   const ric=me.admin?ricTot():0;
   return a.length||ric?`<div class="card alert" role="status"><h2>${ic('alert')}Da controllare (${a.length+(ric?1:0)})</h2>${a.map(([s,t])=>`<button class="res" data-s="${esc(s)}"><span class="ico">${ic(key(s))}</span><span class="rt"><b>${esc(t)}</b><span class="mu">Apri ${esc(s)}</span></span>${ic('go','go')}</button>`).join('')}${ric?`<a class="res" href="richieste.html" style="text-decoration:none"><span class="ico">${ic('notifiche')}</span><span class="rt"><b>${ric+(ric===1?' richiesta da approvare':' richieste da approvare')}</b><span class="mu">File e modifiche caricati da atleti e tecnici</span></span>${ic('go','go')}</a>`:''}</div>`:''}

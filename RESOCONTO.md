@@ -1,4 +1,4 @@
-# RESOCONTO – ProFile Manager (Yanagi Academy) – aggiornato al 22/11/2026
+# RESOCONTO – ProFile Manager (Yanagi Academy) – aggiornato al 29/11/2026
 
 ## OBIETTIVO
 Suite web con login. Gli account li crea solo l'admin, che decide per ogni account (compreso il proprio) lettura/scrittura su ogni sezione e quali account sono admin.
@@ -18,6 +18,15 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 ## STATO VERIFICATO (31/10)
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
+
+## NOVITÀ (29/11) – OTTIMIZZAZIONE: APERTURA PIÙ VELOCE, SINCRONIZZAZIONE, AVVISI CHE APRONO SUL PUNTO GIUSTO
+- APERTURA PIÙ VELOCE (telegram.js): all'avvio ogni pagina che importa telegram.js aspettava (top-level await) il download di Buffer da esm.sh, fino a 20 s per indirizzo se lento o bloccato. Ora la preparazione parte in secondo piano solo se c'è una sessione Telegram, e loadTg() la attende comunque prima di usare la libreria. Le sezioni disegnano subito i dati in cache.
+- SINCRONIZZAZIONE (fsx.js): il giro automatico con la pagina visibile passa da 20 s a 8 s (resta immediato al ritorno in primo piano, al focus e quando torna la rete; la pagina si ridisegna solo se i dati sono cambiati).
+- AVVISI CHE APRONO SUL PUNTO GIUSTO (evidenzia.js, nuovo; collegato a 24 pagine; index.html): toccando una voce di «Da controllare» o un riquadro con badge rosso/giallo, la sezione si apre con ?da=1, scorre da sola sul primo elemento da controllare e lo evidenzia con un contorno rosso; barra fissa «Da controllare: 1 di N · Prossimo ›». Riconosce gli elementi già marcati dalle sezioni (.tr.alarm, .card.alarm, .chip.bad, poi .chip.warn e .hot). Se una sezione non marca l'elemento con queste classi, la pagina si apre normalmente in cima.
+- «DA CONTROLLARE» COMPLETO (index.html): aggiunti gli avvisi per le modifiche dei dati atleta da rivedere (admin) e per gli ordini da gestire (nuovi o con bonifico da verificare), che prima comparivano solo come badge sul riquadro.
+- ELIMINATI perché non usati da nessuna pagina: sezione.js (sezioni generiche mai più collegate), notifiche.js (le notifiche passano da mail-notifiche.js; notifiche.html resta come rimando a mail.html#notifiche), storage.rules (Firebase Storage non è usato).
+- VERIFICATO: sintassi di tutti i file JS e degli script nelle pagine, nessun riferimento a file mancanti. NON provato nel browser: apertura con evidenziazione, sincronizzazione a 8 s, avvio senza attesa di Buffer. Regole Firestore: nessuna modifica. Numeri di versione NON aggiornati.
+- Non fatto (da chiedere): avvisi a app chiusa (notifiche push) e avvisi per mail su ordini e bonifici da verificare (oggi la mail copre eventi, atleti, tessere, documenti, ricevute ed esiti); eliminare test-config.html, telegram-test.html, migra.html, tema-natale.json, tema-ghiaccio.json (strumenti o esempi, non usati dall'app).
 
 ## NOVITÀ (28/11) – EVENTI: BONIFICI CARICATI DALL'ADMIN E BONIFICO UNICO PER PIÙ EVENTI
 - ADMIN CARICA IL BONIFICO: in Eventi → «Iscrizione interni», su ogni atleta, «📎 Aggiungi bonifico» (immagine o PDF, max 20 MB). Per gli esterni: «Elenco e conferme» → «📎 Aggiungi bonifico» su ogni associazione. Funziona su Firebase, senza Telegram.
@@ -555,7 +564,7 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 
 ## FILE (tutti nella cartella principale del repository)
 Pagine: index, documenti, documenti-in-scadenza, archivio, mail, file-importanti, lezioni, tecnici, atleti, eventi, video, foto, commercialista (+ commercialista.js), chat, migra, telegram-test, test-config (.html)
-Codice: fsx.js (registro su Telegram + copia Firebase), documenti.js, importanti.js, lezioni.js, tecnici.js, atleti.js, atleti-scadenze.js, eventi.js, tessere.js, tessere-lettura.js, in-scadenza.js, scadenze.js, conservazione.js, archivio-pagina.js, migra.js, sezione.js (sezioni generiche), archivio.js (salva/leggi/elimina file), file-tools.js (anteprima, ZIP, miniature), promemoria.js, telegram.js, stile.css
+Codice: fsx.js (registro su Telegram + copia Firebase), documenti.js, importanti.js, lezioni.js, tecnici.js, atleti.js, atleti-scadenze.js, eventi.js, tessere.js, tessere-lettura.js, in-scadenza.js, scadenze.js, conservazione.js, archivio-pagina.js, migra.js, evidenzia.js (apertura sul primo elemento da controllare), archivio.js (salva/leggi/elimina file), file-tools.js (anteprima, ZIP, miniature), promemoria.js, telegram.js, stile.css
 Configurazione: firebase-config.js (compilato), telegram-config.js (compilato), mail-config.js (da compilare con l'indirizzo /exec di Apps Script)
 Altro: ponte-mail.gs (da incollare in Apps Script), logo-yanagi.png, firestore.rules, .github/workflows/build-telegram.yml
 Generato da GitHub Actions: telegram-lib.js (non incluso nello zip)
