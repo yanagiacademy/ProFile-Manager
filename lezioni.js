@@ -1,6 +1,7 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,serverTimestamp,syncNow} from "./fsx.js";
+import {hasSession} from "./telegram.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {archivio,limiteMB} from "./archivio.js";
 import {memoBar} from "./promemoria.js";
@@ -20,6 +21,11 @@ let atl=[],pers=[],atlErr=false,atlSub=false,sel=new Set(),selNames=new Map();
 /* account segnati «Come atleta» in Gestione account (es. tecnico, commercialista): si scelgono come presenti con id «u:<uid>» */
 const persone=()=>pers.map(p=>({id:'u:'+p.id,title:p.nome||'Account',nome:'',cognome:''}));
 const tuttiAtl=()=>[...atl,...persone()];
+let pollT=null,fbFix=new Set();
+/* lezioni programmate GIÀ condivise prima di questa modifica: l'admin ne crea la copia su Firebase (una volta per lezione) */
+function copiaCondivise(){
+  if(!isAdm())return;
+  for(const i of items){if(i.stato==='prog'&&i.cond&&!i.fb&&!fbFix.has(i.id)){fbFix.add(i.id);updateDoc(doc(db,'sections',SEC,'items',i.id),{fb:true}).catch(e=>{fbFix.delete(i.id);console.warn('Copia lezione non riuscita:',e&&e.message)})}}}
 let auth,db,col,arch,uid=null,me=null,items=[],q='',unsubs=[],shellFor='',editing=null,pend=[],addTarget=null,memo=null;
 const offs=new Map();
 const nameOf=i=>((i.cognome||'')+' '+(i.nome||'')).trim()||i.title||'';
@@ -45,7 +51,7 @@ const isAdm=()=>!!(me&&me.admin);
 /* admin = decide tutto; «proponente» = tecnico con scrittura su Lezioni (non admin): le sue lezioni programmate vanno all'admin per l'approvazione; chi ha solo lettura le vede e riceve gli avvisi */
 const tec=()=>perm()==='w'&&!isAdm();
 let props=[],propSub=false,propEd=null,propLez='',revProp=null;
-const planData=(date,master,type,ore,piano,cond)=>({stato:'prog',date,day:dayOf(date),master,type,ore,piano,cond,title:'Lezione programmata '+fmtD(date)+' – '+type,note:master+(ore>0?' · '+fmtOre(ore):'')+(piano?' · '+piano.replace(/\s+/g,' ').slice(0,160):'')});
+const planData=(date,master,type,ore,piano,cond)=>({stato:'prog',date,day:dayOf(date),master,type,ore,piano,cond,fb:!!cond,title:'Lezione programmata '+fmtD(date)+' – '+type,note:master+(ore>0?' · '+fmtOre(ore):'')+(piano?' · '+piano.replace(/\s+/g,' ').slice(0,160):'')});
 const lblSalva=()=>tec()?'Invia proposta':'Salva programma';
 const attsOf=id=>items.filter(i=>i.kind==='file'&&i.lesson===id).sort((a,b)=>((a.at&&a.at.seconds)??Infinity)-((b.at&&b.at.seconds)??Infinity)||a.title.localeCompare(b.title,'it'));
 const note=(t,ms=8000)=>{const p=$('#prog');if(!p)return;p.style.display='block';p.textContent=t;setTimeout(()=>{p.style.display='none'},ms)};
@@ -401,7 +407,7 @@ function planMenu(it){
 async function planAct(act,it){
   if(act==='conf')confirmEdit(it);
   else if(act==='edit')editPlan(it);
-  else if(act==='share'){try{const on=!it.cond;await updateDoc(doc(db,'sections',SEC,'items',it.id),{cond:on,...(on?{agg:Date.now(),aggTipo:'nuova'}:{})});if(on&&(it.date||'')>=today()){const r=await avvisaTecnici(db,{tipo:'nuova',it});const t=dettaglioAvviso(r);if(t)note(t)}}catch(e){console.error(e);alert('Operazione non riuscita.')}}
+  else if(act==='share'){try{const on=!it.cond;await updateDoc(doc(db,'sections',SEC,'items',it.id),{cond:on,fb:on,...(on?{agg:Date.now(),aggTipo:'nuova'}:{})});if(on&&(it.date||'')>=today()){const r=await avvisaTecnici(db,{tipo:'nuova',it});const t=dettaglioAvviso(r);if(t)note(t)}}catch(e){console.error(e);alert('Operazione non riuscita.')}}
   else if(act==='del'){
     if(!confirm('Eliminare la lezione programmata del '+fmtD(it.date)+'? Va nel Cestino e resta recuperabile per 30 giorni.'))return;
     try{await deleteDoc(doc(db,'sections',SEC,'items',it.id));if(planEd===it.id)resetPlan()}catch(e){console.error(e);alert('Eliminazione non riuscita.')}}}
@@ -413,15 +419,17 @@ if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora c
 else{
   auth=getAuth(initializeApp(firebaseConfig));db=getFirestore(auth.app);col=collection(db,'sections',SEC,'items');
   onAuthStateChanged(auth,u=>{
-    unsubs.forEach(f=>f());unsubs=[];
+    unsubs.forEach(f=>f());unsubs=[];clearInterval(pollT);pollT=null;
     if(!u){location.href='index.html';return}
     uid=u.uid;arch=archivio(db,SEC,uid);atlSub=false;propSub=false;props=[];
     unsubs.push(onSnapshot(doc(db,'users',uid),sn=>{
       me=sn.exists()?{id:uid,...sn.data()}:null;
       if(!me||perm()==='n'){app.innerHTML=box('Nessun accesso','Non hai i permessi per questa sezione. Chiedi all’admin.');shellFor='';if(memo)memo.setAccess('n',false);return}
+      /* chi legge con la sessione Telegram (es. tecnico) riceve le modifiche dell'admin con un giro più rapido (8 s) finché la pagina è aperta */
+      if(!isAdm()&&!pollT)pollT=setInterval(()=>{if(document.visibilityState==='visible'&&hasSession())syncNow().catch(()=>{})},8000);
       if(!memo)memo=memoBar({db,sec:SEC,uid});memo.setAccess(perm(),!!me.admin);
       if(shellFor!==perm())shell();
-      if(unsubs.length<2)unsubs.push(onSnapshot(col,s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));if(!isAdm()){try{localStorage.setItem('pfm_lez_vis_'+uid,String(Date.now()))}catch(e){}}renderList();renderProp()},()=>{}));
+      if(unsubs.length<2)unsubs.push(onSnapshot(col,s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));copiaCondivise();if(!isAdm()){try{localStorage.setItem('pfm_lez_vis_'+uid,String(Date.now()))}catch(e){}}renderList();renderProp()},()=>{}));
       if(!propSub&&(isAdm()||tec())){propSub=true;
         const qp=isAdm()?query(fcol(db,'lezioniProposte'),where('stato','==','attesa')):query(fcol(db,'lezioniProposte'),where('by','==',uid));
         unsubs.push(fon(qp,s=>{props=s.docs.map(d=>({id:d.id,...d.data()}));if(!isAdm()){try{localStorage.setItem('pfm_lez_vis_'+uid,String(Date.now()))}catch(e){}}renderProp();if(isAdm())mailProposteAdmin(db)},()=>{props=[];renderProp()}))}

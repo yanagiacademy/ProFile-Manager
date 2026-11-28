@@ -28,6 +28,13 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - FILE NUOVO: bonifici-condivisi.js. MODIFICATI: eventi.js, eventi-esterni.js, eventi-archivio.js. Regole Firestore: NESSUNA modifica. Numeri di versione NON aggiornati.
 - PROVATO: la logica (carica+collega, lettura da collegata, passaggio di proprietà, scollega, togli da tutte) con un Firestore simulato; sintassi dei 4 file. NON provato nel browser: l'interfaccia (finestre e pulsanti) e i permessi reali.
 
+## NOVITÀ (28/11) – LEZIONI CONDIVISE CON I TECNICI: SINCRONIZZAZIONE PIÙ RAPIDA
+- CAUSA: le lezioni programmate stavano solo su Telegram (nessuna copia su Firebase). Il tecnico le riceveva col giro di sincronizzazione (20 s, e solo con la pagina visibile); senza sessione Telegram non le vedeva affatto.
+- RIMEDIO 1: una lezione programmata condivisa («Condividi con i tecnici», voce «Condividi» del menu, proposta accettata) ha ora la copia su Firebase (fb:true), letta dal tecnico in tempo reale; se smetti di condividere la copia sparisce.
+- RIMEDIO 2: chi legge Lezioni con la sessione Telegram (es. tecnico) sincronizza ogni 8 s finché la pagina è aperta.
+- LE GIÀ CONDIVISE: la copia si crea da sola quando l'admin apre Lezioni (una volta per lezione).
+- File modificato: lezioni.js. Regole Firestore: nessuna modifica. Numeri di versione NON aggiornati. Non provato nel browser.
+
 ## NOVITÀ (28/11) – EVENTI: EMISSIONE DELLA RICEVUTA PER CHI HA IL BONIFICO (INTERNI ED ESTERNI)
 - Per ogni iscritto interno e ogni associazione esterna che ha una copia del bonifico caricata (verificata o no) compare «🧾 Emetti ricevuta» (solo admin). Si apre il modulo a ricevuta (stesso disegno di Commercialista → Ricevute ASD): n., data, ricevuto da, importo (da quota dovuta, modificabile; in lettere automatico), causale «Iscrizione <evento>», firma, anteprima copia blu.
 - NUMERAZIONE CONSEQUENZIALE: la ricevuta è un normale record «ricasd» di Commercialista → Ricevute ASD, quindi il numero proposto è il successivo all'ultima emessa (stesso formato: 12 → 13, 12/2026 → 13/2026); si guarda anche il numero più alto già usato tra Ricevute ASD e sezione Ricevute. Nessun doppione senza conferma.
