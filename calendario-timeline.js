@@ -6,7 +6,7 @@ const mese=d=>new Date(d+'T00:00:00').toLocaleDateString('it-IT',{month:'long',y
 avvia({sec:'calendario-timeline',kind:'tappa',nome:'Calendario timeline',nuovo:'Nuova tappa',
   introW:'La stagione in linea del tempo: aggiungi gare, esami, stage e scadenze con la data. Gli appuntamenti passati si aprono con il tasto in alto.',introR:'La stagione in linea del tempo: gare, esami, stage e scadenze.',
   campi:[{k:'titolo',label:'Titolo',t:'text',req:1,ph:'Es. Trofeo Città di…'},{k:'data',label:'Data (inizio)',t:'date',req:1},{k:'dataFine',label:'Data di fine',t:'date'},
-    {k:'categoria',label:'Categoria',t:'select',opts:CAT,req:1},{k:'luogo',label:'Luogo',t:'text'},{k:'note',label:'Note',t:'textarea'}],
+    {k:'categoria',label:'Categoria',t:'select',opts:CAT,req:1},{k:'luogo',label:'Luogo',t:'text'},{k:'appunti',label:'Note',t:'textarea'}],
   titolo1:i=>i.titolo||'Tappa',sotto:i=>[i.categoria,i.luogo].filter(Boolean).join(' · '),
   valida:D=>D.dataFine&&D.dataFine<D.data?'La data di fine non può essere prima di quella di inizio.':'',
   filtro:{k:'categoria',opts:CAT},

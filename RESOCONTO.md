@@ -19,6 +19,15 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
 
+## NOVITÀ (29/11) – CASSETTA MEDICA: CASSETTA E MAGAZZINO, SCADENZE MULTIPLE
+- OGNI ARTICOLO ora ha: Quantità cassetta, Scadenze cassetta, Quantità minima cassetta, Quantità magazzino, Scadenze magazzino, Quantità minima magazzino (al posto di Quantità / Scorta minima / Scadenza). Le scadenze sono righe «pezzi + data», quante servono (es. 2 buste: 1 il 08/12/26 e 1 il 15/12/26). Il totale dei pezzi con scadenza non può superare la quantità (messaggio nel modulo).
+- Campi nuovi: qtaC, scadC[{n,d}], minC, qtaM, scadM[{n,d}], minM. Gli articoli già salvati (quantita, minimo, scadenza) vengono letti come «cassetta» e passano al nuovo formato al primo salvataggio.
+- Elenco: badge Cassetta / Magazzino con le quantità; «scaduti», «in scadenza» (entro 60 giorni) e «da rifornire in cassetta» / «da riordinare» (quantità ≤ minima). Tolti i pulsanti +/- (con più scadenze non si saprebbe da quale togliere): le quantità si cambiano da Modifica.
+- HOME: «Da controllare» e riquadro Cassetta medica contano gli articoli scaduti, in scadenza o sotto il minimo (per chi ha il permesso); toccando si apre sul primo da controllare.
+- File: cassetta-logica.js (nuovo, logica condivisa), cassetta-medica.js, scheda-lista.js (nuovo tipo di campo «scad» e hook norm), index.html, evidenzia.js (riconosce anche i badge rossi/gialli delle schede a elenco).
+- CORRETTO: nelle schede Cassetta medica, Materiale e Calendario timeline il campo «Note» veniva sovrascritto dal sottotitolo usato per la ricerca (il motore scrive «note»). Ora il campo dell'utente si chiama «appunti»; le note già perse non si recuperano.
+- NON provato nel browser.
+
 ## NOVITÀ (29/11) – OTTIMIZZAZIONE: APERTURA PIÙ VELOCE, SINCRONIZZAZIONE, AVVISI CHE APRONO SUL PUNTO GIUSTO
 - APERTURA PIÙ VELOCE (telegram.js): all'avvio ogni pagina che importa telegram.js aspettava (top-level await) il download di Buffer da esm.sh, fino a 20 s per indirizzo se lento o bloccato. Ora la preparazione parte in secondo piano solo se c'è una sessione Telegram, e loadTg() la attende comunque prima di usare la libreria. Le sezioni disegnano subito i dati in cache.
 - SINCRONIZZAZIONE (fsx.js): il giro automatico con la pagina visibile passa da 20 s a 8 s (resta immediato al ritorno in primo piano, al focus e quando torna la rete; la pagina si ridisegna solo se i dati sono cambiati).

@@ -5,7 +5,7 @@ avvia({sec:'materiale',kind:'materiale',nome:'Materiale',nuovo:'Nuovo materiale'
   introW:'L’attrezzatura dell’ASD: quantità (con i tasti + e −), scorta minima, stato e dove si trova.',introR:'L’attrezzatura dell’ASD e dove si trova.',
   campi:[{k:'nome',label:'Nome',t:'text',req:1,ph:'Es. Kimono bianchi taglia 140'},{k:'categoria',label:'Categoria',t:'select',opts:CAT,req:1},
     {k:'quantita',label:'Quantità',t:'number',req:1,def:1},{k:'minimo',label:'Scorta minima',t:'number',ph:'Sotto questo numero compare l’avviso'},
-    {k:'stato',label:'Stato',t:'select',opts:['Buono','Da riparare','Da sostituire'],req:1},{k:'dove',label:'Dove si trova',t:'text',ph:'Es. Armadio spogliatoio'},{k:'note',label:'Note',t:'textarea'}],
+    {k:'stato',label:'Stato',t:'select',opts:['Buono','Da riparare','Da sostituire'],req:1},{k:'dove',label:'Dove si trova',t:'text',ph:'Es. Armadio spogliatoio'},{k:'appunti',label:'Note',t:'textarea'}],
   titolo1:i=>i.nome||'Materiale',sotto:i=>[i.categoria,i.dove].filter(Boolean).join(' · '),
   filtro:{k:'categoria',opts:CAT},ordina:(a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'it',{numeric:true}),
   riga:i=>{const n=Number(i.quantita)||0,m=Number(i.minimo)||0,b=[badge('Quantità: '+n,n===0?'r':'')];

@@ -120,6 +120,7 @@ import {firebaseConfig} from "./firebase-config.js";
 import {inScadenza} from "./scadenze.js";
 import {testDaFare,eventoInScadenza,tesseraAlert} from "./atleti-scadenze.js";
 import {archiviato,zona,archiviaScaduti} from "./conservazione.js";
+import {contaProblemi as cassProblemi} from "./cassetta-logica.js";
 
 /* Home organizzata per gruppi. SEC (elenco piatto) resta la base di permessi, ricerca e tabella account */
 const GROUPS=[['Documenti e archivio',['Documenti','File importanti','Documenti in scadenza','Archivio','Cestino']],['Persone',['Tecnici','Atleti','Tessere']],['Attività',['Lezioni','Esami','Eventi','Corsi','Calendario timeline','Ordini']],['Palestra',['Materiale','Cassetta medica']],['Media',['Video','Foto']],['Amministrazione',['Commercialista','Ricevute']],['Comunicazione',['Mail']]];
@@ -193,9 +194,9 @@ else{fa=initializeApp(firebaseConfig);auth=getAuth(fa);db=getFirestore(fa);
     unsubMe=onSnapshot(doc(db,'users',uid),sn=>{me=sn.exists()?{id:uid,...sn.data()}:null;onMe()},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')})})}
 
 function box(t,m,extra=''){return`<div class="wrap"><div class="card login"><span class="lgb"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><h1>ProFile Manager</h1><h2 style="margin-top:12px">${esc(t)}</h2><div class="mu">${esc(m)}</div>${extra}</div></div>`}
-function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
+function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;cassN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
 let cal=[],evU=[],calCfg=null,calPronto=false,miProfili=[];     /* Calendario: voci per questo account, eventi (account «Solo dati utente») e pausa delle routine → prossimo appuntamento sotto il saluto */
-let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
+let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,cassN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
 let setupFatto=false;
 const nomeAcc=id=>{const a=accounts.find(z=>z.id===id);return a?(a.name||a.email||id):id};
 /* atleta con tessera: l'email dell'account coincide con quella inserita dall'admin nella scheda Atleti */
@@ -222,6 +223,8 @@ function onMe(){
   if(me.admin)unsubs.push(onSnapshot(collection(db,'atletiModifiche'),sn=>{modN=sn.docs.filter(d=>Object.keys(d.data().campi||{}).length).length;render()},()=>{modN=0}));
   /* ordini nuovi degli atleti: li vede chi ha Ordini in lettura o scrittura */
   if(me.admin||['r','w'].includes((me.perms||{}).ordini))unsubs.push(onSnapshot(collection(db,'ordiniInviati'),sn=>{ordN=sn.docs.filter(d=>{const x=d.data();return x.stato==='inviato'||(x.stato==='pagamento'&&x.bonifico&&!x.pagato)}).length;render()},()=>{ordN=0}));
+  /* cassetta medica: articoli scaduti, in scadenza o sotto la quantità minima */
+  if(me.admin||['r','w'].includes((me.perms||{})['cassetta-medica']))unsubs.push(onSnapshot(collection(db,'sections','cassetta-medica','items'),sn=>{cassN=cassProblemi(sn.docs.map(d=>({id:d.id,...d.data()})));render()},()=>{cassN=0}));
   /* bonifici degli atleti (interni) caricati e ancora da verificare */
   if(me.admin||['r','w'].includes((me.perms||{}).eventi))unsubs.push(fon(fcol(db,'iscrizioni'),sn=>{bvN=sn.docs.filter(d=>{const r=d.data();return r.partecipa==='si'&&Array.isArray(r.bonifici)&&r.bonifici.length&&!r.pagatoOk}).length;render()},()=>{bvN=0}));
   /* iscrizioni di esterni (altre associazioni) in attesa di conferma: le vede chi ha Eventi in lettura o scrittura */
@@ -340,6 +343,7 @@ function alertsHtml(){
   if(esN&&(me.admin||['r','w'].includes((me.perms||{}).eventi)))a.push(['Eventi',esN+(esN===1?' iscrizione di un\'associazione esterna da confermare (bonifico da verificare)':' iscrizioni di associazioni esterne da confermare (bonifici da verificare)')]);
   if(me.admin&&modN)a.push(['Atleti',modN+(modN===1?' modifica dei dati di un atleta da rivedere':' modifiche dei dati degli atleti da rivedere')]);
   if(perm('Ordini')!=='n'&&ordN)a.push(['Ordini',ordN+(ordN===1?' ordine da gestire (nuovo o con bonifico da verificare)':' ordini da gestire (nuovi o con bonifico da verificare)')]);
+  if(perm('Cassetta medica')!=='n'&&cassN)a.push(['Cassetta medica',cassN+(cassN===1?' articolo scaduto, in scadenza o sotto la quantità minima':' articoli scaduti, in scadenza o sotto la quantità minima')]);
   if(me.admin&&bkDaFare())a.push(['Backup',bk===null?'Nessun backup eseguito finora':'Ultimo backup '+giorniDa(bk)+' giorni fa']);
   const ric=me.admin?ricTot():0;
   return a.length||ric?`<div class="card alert" role="status"><h2>${ic('alert')}Da controllare (${a.length+(ric?1:0)})</h2>${a.map(([s,t])=>`<button class="res" data-s="${esc(s)}"><span class="ico">${ic(key(s))}</span><span class="rt"><b>${esc(t)}</b><span class="mu">Apri ${esc(s)}</span></span>${ic('go','go')}</button>`).join('')}${ric?`<a class="res" href="richieste.html" style="text-decoration:none"><span class="ico">${ic('notifiche')}</span><span class="rt"><b>${ric+(ric===1?' richiesta da approvare':' richieste da approvare')}</b><span class="mu">File e modifiche caricati da atleti e tecnici</span></span>${ic('go','go')}</a>`:''}</div>`:''}
@@ -355,12 +359,13 @@ function tile(s){
     nt=k==='atleti'?(items.atleti||[]).filter(testDaFare).length:0,
     ne=k==='eventi'?(items.eventi||[]).filter(e=>eventoInScadenza(e)).length:0,
     ntes=k==='tessere'?(items.tessere||[]).filter(tesseraAlert).length:0,
-    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
+    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,nca=k==='cassetta-medica'?cassN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
   if(nsc)pills.push(['',nsc+' in scadenza']);
   if(ntes)pills.push(['',ntes+' in scadenza']);
   if(ne)pills.push(['',ne+' in scadenza']);
   if(nt)pills.push(['',nt+' test da fare']);
   if(nm)pills.push(['am',nm+' da rivedere']);
+  if(nca)pills.push(['am',nca+' da controllare']);
   if(no)pills.push(['am',no+(no===1?' nuovo ordine':' nuovi ordini')]);
   if(nbv)pills.push(['am',nbv+(nbv===1?' bonifico da verificare':' bonifici da verificare')]);
   if(nes)pills.push(['am',nes+(nes===1?' iscrizione esterna da confermare':' iscrizioni esterne da confermare')]);

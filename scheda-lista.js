@@ -27,7 +27,8 @@ const CSS=`.hd{display:flex;gap:6px 12px;align-items:center;margin-bottom:12px;f
 .tli{position:relative;display:block;width:100%;text-align:left;padding:8px 10px;margin:6px 0;border:1px solid var(--ln);border-radius:10px;background:var(--sf,#fff);color:inherit;font:inherit;cursor:pointer;min-width:0}
 .tli::before{content:"";position:absolute;left:-23px;top:14px;width:12px;height:12px;border-radius:50%;background:var(--ac,#1B2A4A);border:2px solid var(--sf,#fff)}
 .tli.pas{opacity:.6}.tli.pas::before{background:var(--mu,#888)}.tli b,.tli .mu{display:block;overflow-wrap:anywhere}
-.tod{position:relative;margin:10px 0;padding:2px 0;font-weight:700;color:var(--ac,#1B2A4A)}.tod::before{content:"";position:absolute;left:-23px;top:6px;width:12px;height:12px;border-radius:50%;background:#C0392B;border:2px solid var(--sf,#fff)}`;
+.tod{position:relative;margin:10px 0;padding:2px 0;font-weight:700;color:var(--ac,#1B2A4A)}.tod::before{content:"";position:absolute;left:-23px;top:6px;width:12px;height:12px;border-radius:50%;background:#C0392B;border:2px solid var(--sf,#fff)}
+.sr{display:flex;gap:6px;margin:4px 0;align-items:center}.sr .sn{width:76px;flex:none}.sr .sd{flex:1;min-width:0}.sr button{flex:none;min-height:40px}.hint{font-size:.8rem;color:var(--mu);margin:2px 0}`;
 
 export function avvia(C){
   const SEC=C.sec,$=s=>document.querySelector(s),app=$('#app');
@@ -52,8 +53,10 @@ export function avvia(C){
     if(onSave)o.querySelector('[data-ok]').onclick=async()=>{er.textContent='';try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent=msgErr(x)}};
     document.body.append(o);o.close=close;return o}
 
-  function dettaglio(it){
-    const righe=C.campi.filter(f=>String(it[f.k]??'').trim()!=='').map(f=>`<dt>${esc(f.label)}</dt><dd>${esc(f.t==='date'?fmtD(it[f.k]):it[f.k])}</dd>`).join('');
+  function dettaglio(it0){
+    const it=C.norm?C.norm(it0):it0;
+    const mostra=f=>f.t==='scad'?(Array.isArray(it[f.k])?it[f.k].map(r=>r.n+' · '+fmtD(r.d)).join('\n'):''):(f.t==='number'&&f.z&&!Number(it[f.k]))?'':f.t==='date'?fmtD(it[f.k]):String(it[f.k]??'');
+    const righe=C.campi.filter(f=>mostra(f).trim()!=='').map(f=>`<dt>${esc(f.label)}</dt><dd>${esc(mostra(f))}</dd>`).join('');
     const o=modal(C.titolo1(it),`<dl class="dl">${righe}</dl>`,{cancel:'Chiudi',extra:puoModif()?'<button class="btn ghost" data-ed>Modifica</button><button class="btn ghost" data-del>Elimina</button>':''});
     if(puoModif()){
       o.querySelector('[data-ed]').onclick=()=>{o.close();form(it)};
@@ -62,19 +65,24 @@ export function avvia(C){
         deleteDoc(doc(db,'sections',SEC,'items',it.id)).then(()=>{logEvento('elimina',SEC,it.id,C.nome,'Eliminato «'+C.titolo1(it)+'»');o.close()}).catch(x=>{o.querySelector('[data-er]').textContent=msgErr(x)})}}}
 
   function form(it){
-    const ex=it||{};
+    const ex=C.norm?C.norm(it||{}):(it||{});
+    const sr=(r={})=>`<div class="sr"><input class="sn" type="number" min="1" inputmode="numeric" placeholder="Pezzi" aria-label="Pezzi" value="${esc(r.n??'')}"><input class="sd" type="date" aria-label="Data di scadenza" value="${esc(r.d||'')}"><button type="button" class="btn ghost sm" data-srm aria-label="Togli la riga">✕</button></div>`;
     const body=C.campi.map(f=>{const v=ex[f.k]??(f.def??''),id='f_'+f.k,lab=`<label for="${id}">${esc(f.label)}${f.req?'':' (facoltativo)'}</label>`;
+      if(f.t==='scad')return `<label>${esc(f.label)} (facoltativo)</label>${f.hint?`<div class="hint">${esc(f.hint)}</div>`:''}<div id="${id}">${(Array.isArray(v)?v:[]).map(r=>sr(r)).join('')}</div><button type="button" class="btn ghost sm" data-sadd="${id}">+ Aggiungi scadenza</button>`;
       if(f.t==='select')return lab+`<select id="${id}">${f.opts.map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
       if(f.t==='textarea')return lab+`<textarea id="${id}" maxlength="1500" placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
       return lab+`<input id="${id}" type="${f.t==='number'?'number':f.t==='date'?'date':'text'}"${f.t==='number'?' min="0" inputmode="numeric"':' maxlength="150"'} placeholder="${esc(f.ph||'')}" value="${esc(v)}">`}).join('');
     const o=modal(it?'Modifica':C.nuovo,body,{onSave:async(o,er)=>{
       const D={kind:C.kind};
-      for(const f of C.campi){let v=o.querySelector('#f_'+f.k).value.trim();if(f.t==='number')v=v===''?'':Math.max(0,Math.round(Number(v)));
+      for(const f of C.campi){
+        if(f.t==='scad'){const rs=[];for(const r of o.querySelectorAll('#f_'+f.k+' .sr')){const n=r.querySelector('.sn').value.trim(),d=r.querySelector('.sd').value.trim();if(!n&&!d)continue;if(!d){er.textContent=f.label+': indica la data oppure togli la riga.';return false}rs.push({n:Math.max(1,Math.round(Number(n)||1)),d})}rs.sort((a,b)=>a.d.localeCompare(b.d));D[f.k]=rs;continue}
+        let v=o.querySelector('#f_'+f.k).value.trim();if(f.t==='number')v=v===''?'':Math.max(0,Math.round(Number(v)));
         if(f.req&&v===''){er.textContent='Compila: '+f.label+'.';return false}D[f.k]=v}
       const e=C.valida&&C.valida(D);if(e){er.textContent=e;return false}
       D.title=C.titolo1(D);D.note=C.sotto?C.sotto(D):'';D.fb=true;
       if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),D);else await addDoc(col,{...D,by:me.id,at:serverTimestamp()});
       logEvento(it?'modifica':'crea',SEC,it?it.id:'',C.nome,(it?'Modificato «':'Aggiunto «')+D.title+'»')}});
+    o.addEventListener('click',e=>{const a=e.target.closest('[data-sadd]');if(a){const c=o.querySelector('#'+a.dataset.sadd);c.insertAdjacentHTML('beforeend',sr());c.lastElementChild.querySelector('.sn').focus();return}const x=e.target.closest('[data-srm]');if(x)x.closest('.sr').remove()});
     const f0=o.querySelector('input,select,textarea');if(f0)f0.focus()}
 
   const haystack=i=>JSON.stringify(Object.values(i)).toLowerCase();

@@ -9,9 +9,9 @@
   if (!P.has("da")) return;
   try { P.delete("da"); const q = P.toString(); history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash); } catch (e) {}
 
-  const FORTI = ".tr.alarm,.card.alarm,[data-da],.chip.bad";
-  const DEBOLI = ".chip.warn,.hot";
-  const RIGA = ".tr,.frow,.row,.card,.res,li,tr";
+  const FORTI = ".tr.alarm,.card.alarm,[data-da],.chip.bad,.bd.r";
+  const DEBOLI = ".chip.warn,.hot,.bd.w";
+  const RIGA = ".tr,.frow,.rw,.row,.card,.res,li,tr";
   const ridotto = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const st = document.createElement("style");
