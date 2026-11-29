@@ -139,6 +139,7 @@ async function decode(client,m){
   try{const j=JSON.parse(raw);if(!j||!j.s||!j.r||!j.o)return null;return {s:j.s,r:j.r,o:j.o,d:j.d,mid:m.id,enc}}catch(e){return null}}
 async function pool(list,n,fn){const out=new Array(list.length);let i=0;await Promise.all(Array.from({length:Math.min(n,list.length)},async()=>{while(i<list.length){const k=i++;out[k]=await fn(list[k])}}));return out}
 
+const BLOCCO=25;
 let gen=0;
 async function doSync(full,g){
   {
@@ -152,6 +153,16 @@ async function doSync(full,g){
     const opt={limit:undefined};if(base.lastId)opt.minId=base.lastId;
     for await(const m of client.iterMessages(ent,opt)){if(g!==gen)return;if(m.id>maxSeen)maxSeen=m.id;if(m.message&&m.message.startsWith(TAG))msgs.push(m)}
     msgs.sort((a,b)=>a.id-b.id);
+    if(!full&&msgs.length>BLOCCO){
+      /* molti messaggi arretrati: si elaborano a blocchi e il progresso si salva a ogni blocco, così un timeout o un errore di rete non fa ricominciare da capo */
+      const miss=new Set(C.miss||[]);dirty=false;
+      for(let i=0;i<msgs.length;i+=BLOCCO){
+        const part=msgs.slice(i,i+BLOCCO),dc=await pool(part,5,m=>decode(client,m));
+        if(g!==gen)return;
+        for(const x of dc){if(!x)continue;if(x.noKey){miss.add(x.noKey);continue}apply(x.s,x.r,x.mid,x.o,x.d,x.enc)}
+        C.miss=[...miss];C.lastId=Math.max(C.lastId||0,part[part.length-1].id);kvSet('cache:'+GRUPPO_DATI,C)}
+      C.lastId=Math.max(C.lastId||0,maxSeen);if(!C.full)C.full=Date.now();kvSet('cache:'+GRUPPO_DATI,C);
+      const prima0=firstDone;firstDone=true;if(dirty||!prima0)fireAll();return}
     const dec=await pool(msgs,5,m=>decode(client,m));      /* un errore di rete interrompe: niente va perso */
     if(g!==gen)return;      /* sincronizzazione scaduta nel frattempo: il suo risultato si scarta */
     if(full)C=base;
@@ -188,6 +199,7 @@ function startOnce(){
     try{await sync(subitoFull)}
     catch(e){console.error(e);if(!firstDone){startP=null;throw e}avviso('Telegram non raggiungibile: vedi i dati dell’ultima sincronizzazione ('+tgErrText(e)+').')}
     if(!timer)timer=setInterval(()=>{if(auto&&document.visibilityState==='visible'&&subs.size){sync(false).catch(e=>console.error(e));ritentaCopie()}},8000);
+    ascoltaPing();
     /* a ogni accesso (una volta per sessione del browser): aggiornamento COMPLETO in secondo piano, poi allineamento delle copie su Firebase.
        Si vede subito la cache con l'aggiornamento incrementale; il completo ricostruisce tutto (anche modifiche e cancellazioni che l'incrementale non vede). */
     if(!sessFull){try{sessionStorage.setItem('pfm_full','1')}catch(e){}
@@ -200,6 +212,38 @@ if(typeof document!=='undefined'){
   let ultimo=0;
   const kick=()=>{if(!auto||!subs.size||!firstDone||document.visibilityState!=='visible')return;const n=Date.now();if(n-ultimo<3000)return;ultimo=n;sync(false).catch(e=>console.warn('Sincronizzazione:',e&&e.message));ritentaCopie()};
   document.addEventListener('visibilitychange',kick);window.addEventListener('focus',kick);window.addEventListener('online',kick);window.addEventListener('pageshow',kick)}
+/* ---------- avviso agli altri dispositivi: il pulsante Sincronizza scrive app/sync; chi ha l'app aperta sincronizza subito, senza aspettare il giro di 8 secondi ---------- */
+let ascoltoOn=false;
+async function doPing(){try{if(!DB)return false;const u=getAuth().currentUser;if(!u)return false;await SDK.setDoc(SDK.doc(DB,'app','sync'),{ts:SDK.serverTimestamp(),by:u.uid});return true}catch(e){return false}}
+function ascoltaPing(){
+  if(ascoltoOn||!DB||typeof document==='undefined')return;
+  getAuth().onAuthStateChanged(u=>{
+    if(!u||ascoltoOn)return;ascoltoOn=true;let primo=true;
+    SDK.onSnapshot(SDK.doc(DB,'app','sync'),sn=>{
+      if(primo){primo=false;return}
+      const d=sn.exists()?sn.data():null;
+      if(!d||d.by===u.uid||sn.metadata.hasPendingWrites)return;
+      if(auto&&hasSession()&&firstDone&&document.visibilityState==='visible'){sync(false).catch(()=>{});ritentaCopie()}
+    },()=>{ascoltoOn=false})})}
+/* ---------- verifiche per il pulsante «Sincronizza» (sincronizza.js) ---------- */
+export const syncCompleto=()=>startOnce().then(()=>sync(true));
+export const syncLeggero=()=>startOnce().then(()=>sync(false));
+const conta=R=>{let n=0,sez=0;for(const s of Object.keys(R||{})){const k=Object.values(R[s]).filter(r=>r&&!r.x).length;if(k){n+=k;sez++}}return {n,sez}};
+export const versioneRegistro=()=>({lastId:C.lastId||0,...conta(C.recs)});
+export const avvisaAltri=doPing;
+/* la copia salvata nel dispositivo (IndexedDB) è davvero leggibile e uguale a quella in memoria? */
+export async function verificaCacheLocale(){
+  await kvSet('cache:'+GRUPPO_DATI,C);const sv=await kvGet('cache:'+GRUPPO_DATI),a=conta(C.recs),b=conta(sv&&sv.recs);
+  return {ok:!!sv&&sv.lastId===C.lastId&&a.n===b.n,elementi:a.n}}
+const filesDi=()=>{const out=[];for(const sec of Object.keys(C.recs)){if(sec==='cestino'||sec==='storico'||sec==='account'||sec.startsWith('meta-'))continue;
+  for(const [id,r] of Object.entries(C.recs[sec])){const st=r&&!r.x&&r.st;if(st&&st.kind==='file'&&st.tg)out.push({sec,id,title:st.title||id,tg:Number(st.tg),fb:!!st.fb,size:Number(st.size)||0,chunks:st.chunks})}}return out};
+/* ogni file registrato esiste ancora su Telegram? (non si scarica niente: si chiedono i messaggi a blocchi di 100) */
+export async function verificaFileTelegram(onP=()=>{}){
+  const lista=filesDi(),mancanti=[];if(!lista.length)return {tot:0,mancanti};
+  const {client}=await tgClient(),ent=await tgEntity(CFG.TG_FILES);
+  for(let i=0;i<lista.length;i+=100){const part=lista.slice(i,i+100),ms=await client.getMessages(ent,{ids:part.map(x=>x.tg)});
+    part.forEach((x,k)=>{const m=ms[k];if(!m||!m.media)mancanti.push(x)});onP(Math.min(i+100,lista.length),lista.length)}
+  return {tot:lista.length,mancanti}}
 export const caricaDati=startOnce;
 /* ricarica subito i dati da Telegram (usata quando cambia una stella) */
 export const syncNow=()=>startOnce().then(()=>sync(false));

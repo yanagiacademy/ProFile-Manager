@@ -38,7 +38,9 @@ service cloud.firestore {
     match /app/{id} {
       /* app/tema = tema grafico installato dall'admin (pagina Tema): lettura PUBBLICA (solo colori, font e logo), così si applica anche alla schermata di accesso */
       allow read: if id == 'tema' || (hasAccount() && (id != 'promemoria' || isAdmin() || memoAll() in ['r', 'w']));
-      allow write: if isAdmin() || (id == 'promemoria' && hasAccount() && memoAll() == 'w');
+      allow write: if isAdmin() || (id == 'promemoria' && hasAccount() && memoAll() == 'w')
+        /* app/sync = «ho salvato qualcosa»: chi ha l'app aperta sincronizza subito. Solo ts e by. */
+        || (id == 'sync' && hasAccount() && request.resource.data.keys().hasOnly(['ts', 'by']));
     }
     match /sections/{sec}/meta/{id} {
       allow read: if hasAccount() && (id == 'promemoria'
