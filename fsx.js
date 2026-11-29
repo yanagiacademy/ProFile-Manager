@@ -388,7 +388,10 @@ export async function updateDoc(ref,patch,...rest){
   const r=recOf(ref.sec,ref.id);
   if(r&&r.x){const e=new Error('NOT_FOUND');e.code='not-found';throw e}
   const d=ser(patch);
-  if(protetto(r)){const n=d.conservaFinoTs;if('conservaFinoTs' in d&&!(n&&typeof n.$ts==='number'&&n.$ts>=r.st.conservaFinoTs.$ts))throw errProt()}
+  /* eccezione: annullare un'archiviazione fatta per errore (entro 30 giorni; stessa regola di firestore.rules → entroFinestra) */
+  const annulla=d.archiviatoIl&&d.archiviatoIl.$del&&d.conservaFino&&d.conservaFino.$del&&d.conservaFinoTs&&d.conservaFinoTs.$del;
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec((r&&r.st&&r.st.archiviatoIl)||''),entro=!!m&&new Date(+m[1],+m[2]-1,+m[3]).getTime()+30*864e5>Date.now();
+  if(protetto(r)&&!(annulla&&entro)){const n=d.conservaFinoTs;if('conservaFinoTs' in d&&!(n&&typeof n.$ts==='number'&&n.$ts>=r.st.conservaFinoTs.$ts))throw errProt()}
   await write(ref,'upd',d);
   if(loggabile(ref)){const campi=Object.keys(d).filter(k=>!['at','by','thumb'].includes(k)).slice(0,8).join(', ');
     const r2=recOf(ref.sec,ref.id);logEvento('modifica',ref.S,ref.id,titoloDi(r2&&r2.st,ref.id),campi?'campi: '+campi:'')}}
