@@ -52,6 +52,11 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - CORREZIONE (stesso giorno): fsx.js blocca lato app ogni modifica che tocca conservaFinoTs di un file protetto (errProt → «Operazione non riuscita»), prima ancora delle regole. Aggiunta l'eccezione dei 30 giorni: se la modifica toglie archiviatoIl, conservaFino e conservaFinoTs e il file è stato archiviato da meno di 30 giorni, passa. Senza questa correzione il ripristino in «Da conservare» falliva sempre.
 - File: conservazione.js (ripristinaDoc, puoRipristinare, FINESTRA), archivio-pagina.js, firestore.rules, fsx.js. NON provato nel browser; le regole non sono state provate con l'emulatore (la Console le controlla alla pubblicazione).
 
+## NOVITÀ (29/11) – MENU A PANINO NELLA BARRA IN ALTO
+- In tutte le pagine con barra in alto (Home, Chat, Mail e tutte le sezioni; 33 pagine) i pulsanti stanno in un menu ☰ in alto a sinistra: ← Suite, Chat, Sincronizza, Account, Esci, Notifiche, Aggiorna, Esci dalla chat. Anche il nome utente sta nel menu. Restano in barra: il logo (Home), il campo di ricerca, il titolo (Chat) e il pallino di sincronizzazione.
+- Modulo menu-panino.js (nuovo): trasforma ogni .top; le pagine ridisegnano la barra a ogni aggiornamento, quindi un MutationObserver la rifà e il menu resta aperto se lo era. I pulsanti si spostano con i loro gestori già collegati (nessuna pagina è stata riscritta). Si chiude con tocco fuori, dopo una scelta o con Esc. Nel menu le icone della Home mostrano sempre l'etichetta.
+- File: menu-panino.js (nuovo) + una riga <script> in 33 pagine .html. NON provato nel browser.
+
 ## NOVITÀ (29/11) – CASSETTA MEDICA: CASSETTA E MAGAZZINO, SCADENZE MULTIPLE
 - OGNI ARTICOLO ora ha: Quantità cassetta, Scadenze cassetta, Quantità minima cassetta, Quantità magazzino, Scadenze magazzino, Quantità minima magazzino (al posto di Quantità / Scorta minima / Scadenza). Le scadenze sono righe «pezzi + data», quante servono (es. 2 buste: 1 il 08/12/26 e 1 il 15/12/26). Il totale dei pezzi con scadenza non può superare la quantità (messaggio nel modulo).
 - Campi nuovi: qtaC, scadC[{n,d}], minC, qtaM, scadM[{n,d}], minM. Gli articoli già salvati (quantita, minimo, scadenza) vengono letti come «cassetta» e passano al nuovo formato al primo salvataggio.
