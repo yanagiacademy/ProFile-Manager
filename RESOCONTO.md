@@ -19,6 +19,14 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
 
+## NOVITÀ (29/11) – ARCHIVIO: RIPRISTINA
+- In Archivio → Verifica, accanto a Riarchivia ed Elimina c'è «Ripristina» (anche dall'anteprima del file): il file esce dall'archivio e torna attivo nella sua sezione d'origine (Documenti, Tessere, Video, Foto, Ricevute, Commercialista). Serve la scrittura sulla sezione d'origine e su Archivio, come per le altre decisioni.
+- Documenti: torna nella cartella d'origine se esiste ancora (confronto sul percorso salvato in «origine»), altrimenti nella cartella principale. Se il documento è scaduto, il modulo chiede una nuova scadenza (facoltativa): senza, la vecchia viene tolta, altrimenti archiviaScaduti lo riarchivierebbe subito.
+- Si tolgono archiviatoIl, conservaFino e conservaFinoTs; nello storico del file resta «ripristinato dall'archivio».
+- QUANDO SI PUÒ RIPRISTINARE: sempre in Verifica; in «Da conservare» solo entro 30 giorni dall'archiviazione (archiviato per errore). Dopo i 30 giorni il file è protetto per 10 anni (obbligo A.S.D.) e il ripristino torna possibile solo in Verifica. Il pulsante «Ripristina» compare solo quando è consentito.
+- REGOLE FIRESTORE MODIFICATE (da ripubblicare!): funzioni entroFinestra() e senzaArchivio() e una nuova condizione nell'update di sections/{sec}/items/{id}: un file protetto si può aggiornare se archiviatoIl ha meno di 30 giorni e l'aggiornamento toglie archiviatoIl, conservaFino e conservaFinoTs. Eliminare e accorciare la conservazione restano vietati.
+- File: conservazione.js (ripristinaDoc, puoRipristinare, FINESTRA), archivio-pagina.js, firestore.rules. NON provato nel browser; le regole non sono state provate con l'emulatore (la Console le controlla alla pubblicazione).
+
 ## NOVITÀ (29/11) – CASSETTA MEDICA: CASSETTA E MAGAZZINO, SCADENZE MULTIPLE
 - OGNI ARTICOLO ora ha: Quantità cassetta, Scadenze cassetta, Quantità minima cassetta, Quantità magazzino, Scadenze magazzino, Quantità minima magazzino (al posto di Quantità / Scorta minima / Scadenza). Le scadenze sono righe «pezzi + data», quante servono (es. 2 buste: 1 il 08/12/26 e 1 il 15/12/26). Il totale dei pezzi con scadenza non può superare la quantità (messaggio nel modulo).
 - Campi nuovi: qtaC, scadC[{n,d}], minC, qtaM, scadM[{n,d}], minM. Gli articoli già salvati (quantita, minimo, scadenza) vengono letti come «cassetta» e passano al nuovo formato al primo salvataggio.

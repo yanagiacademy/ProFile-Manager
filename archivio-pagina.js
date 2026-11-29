@@ -6,9 +6,9 @@ import {archivio} from "./archivio.js";
 import {tgErrText} from "./telegram.js";
 import {memoBar} from "./promemoria.js";
 import {showPreview,saveBlob,canThumb,makeThumb,okThumb} from "./file-tools.js";
-import {fmtD} from "./scadenze.js";
+import {fmtD,isD,giorni} from "./scadenze.js";
 import {filtra} from "./visibilita.js";
-import {archiviato,zona,riarchiviaDoc,archiviaScaduti,addMesi,oggiISO,ANNI,tipologia} from "./conservazione.js";
+import {archiviato,zona,riarchiviaDoc,ripristinaDoc,puoRipristinare,FINESTRA,archiviaScaduti,addMesi,oggiISO,ANNI,tipologia} from "./conservazione.js";
 
 /* Archivio: documenti scaduti o sostituiti e file eliminati da Tessere (tessere e certificati medici), conservati 10 anni (obbligo A.S.D.), divisi per tipologia.
    Da conservare = eliminazione bloccata. Verifica = periodo concluso: l'operatore guarda il documento e decide se eliminarlo o riarchiviarlo. */
@@ -51,11 +51,11 @@ async function download(it){
   try{saveBlob(await archFor(it).getBlob(it,t=>{p.textContent=t}),it.title);p.style.display='none'}
   catch(e){p.style.display='none';console.error(e);modal('Errore','<div class="mu">'+esc(dlErr(e))+'</div>',[{label:'Chiudi'}])}}
 function preview(it){
-  let pv;const dec=canWi(it)&&zona(it)==='verifica';
+  let pv;const dec=canWi(it)&&zona(it)==='verifica',rip=canWi(it)&&puoRipristinare(it);
   pv=showPreview({title:it.title,mime:it.mime,errText:dlErr,
     load:async say=>{const b=await archFor(it).getBlob(it,say);
       if(canWi(it)&&!it.thumb&&!it.thumbTry&&canThumb(it.title,it.mime))makeThumb(b,it.title,it.mime).then(u=>updateDoc(doc(db,'sections',it._sec||SEC,'items',it.id),u?{thumb:u}:{thumbTry:true})).catch(()=>{});return b},
-    extra:dec?[{label:'Riarchivia…',fn:()=>{pv.close();rearchModal(it)}},{label:'Elimina…',fn:()=>{pv.close();delModal(it)}}]:[]})}
+    extra:[...(rip?[{label:'Ripristina…',fn:()=>{pv.close();ripModal(it)}}]:[]),...(dec?[{label:'Riarchivia…',fn:()=>{pv.close();rearchModal(it)}},{label:'Elimina…',fn:()=>{pv.close();delModal(it)}}]:[])]})}
 
 /* ---------- decisioni sulla Verifica ---------- */
 const PERIODI=[[6,'6 mesi'],[12,'1 anno'],[24,'2 anni'],[60,'5 anni'],[120,'10 anni']];
@@ -71,6 +71,17 @@ function rearchModal(it){
   const sel=o.querySelector('#pe'),pd=o.querySelector('#pd');
   const upd=()=>{pd.textContent='Conservazione fino al '+fmtD(addMesi(oggiISO(),Number(sel.value)))+'.'};
   sel.onchange=upd;upd()}
+const DOVE={tessere:'Tessere',video:'Video',foto:'Foto',ricevute:'Ricevute',commercialista:'Commercialista'};
+function ripModal(it){
+  const doc_=!it._sec||it._sec===SEC,scad=doc_&&isD(it.scadenza)&&giorni(it.scadenza)<0,dest=doc_?'Documenti'+(it.origine?' ('+it.origine+')':''):(DOVE[it._sec]||it._sec);
+  modal('Ripristina – '+it.title,
+    `<div class="mu">Il file esce dall’archivio e torna in ${esc(dest)}${doc_?' (se la cartella non esiste più, nella cartella principale)':''}. Non sarà più protetto dall’eliminazione.${zona(it)==='conservare'?` Si può annullare l’archiviazione entro ${FINESTRA} giorni.`:''}</div>`+
+    (scad?`<label for="ns">Nuova scadenza (facoltativa)</label><input id="ns" type="date" min="${oggiISO()}"><p class="mu" style="margin-top:6px">Il documento è scaduto il ${esc(fmtD(it.scadenza))}: se non indichi una nuova scadenza, la vecchia viene tolta (altrimenti tornerebbe subito in archivio).</p>`:''),
+    [cancel,{label:'Ripristina',fn:async o=>{
+      const cur=byId(it.id);if(!cur||!puoRipristinare(cur))return merr(o,'Il file non si può più ripristinare da qui.');
+      const ns=scad?o.querySelector('#ns').value:undefined;
+      if(ns&&ns<oggiISO())return merr(o,'La nuova scadenza deve essere una data futura.');
+      try{await ripristinaDoc(db,cur,itemsDoc,{nuovaScad:ns})}catch(e){console.error(e);return merr(o,'Operazione non riuscita: controlla i permessi e riprova.')}}}])}
 function delModal(it){
   modal('Eliminare?',`<div class="mu">“${esc(it.title)}” ha concluso il periodo di conservazione (${esc(fmtD(it.conservaFino))}). Verrà spostato nel Cestino e resterà recuperabile per 30 giorni, poi viene eliminato per sempre.</div>`,
     [cancel,{label:'Elimina',fn:async o=>{
@@ -90,17 +101,17 @@ function render(){
   const rows=list.map(i=>{
     const r=nRiarch(i),info=`Archiviato il ${esc(fmtD(i.archiviatoIl))}${r?` · riarchiviato ${r} ${r===1?'volta':'volte'}`:''}`;
     const last=tab==='verifica'?`Conservazione terminata il ${esc(fmtD(i.conservaFino))}`:`🔒 Da conservare fino al ${esc(fmtD(i.conservaFino))} · non eliminabile`;
-    const wi=canWi(i),acts=tab==='verifica'?(wi?`<button class="btn sm" data-act="rea" data-id="${esc(i.id)}" aria-label="Riarchivia ${esc(i.title)}">Riarchivia</button><button class="btn ghost sm" data-act="del" data-id="${esc(i.id)}" aria-label="Elimina ${esc(i.title)}">Elimina</button>`:''):'';
+    const wi=canWi(i),acts=tab!=='verifica'?(wi&&puoRipristinare(i)?`<button class="btn ghost sm" data-act="rip" data-id="${esc(i.id)}" aria-label="Ripristina ${esc(i.title)}">Ripristina</button>`:''):(wi?`<button class="btn sm" data-act="rip" data-id="${esc(i.id)}" aria-label="Ripristina ${esc(i.title)}">Ripristina</button><button class="btn sm" data-act="rea" data-id="${esc(i.id)}" aria-label="Riarchivia ${esc(i.title)}">Riarchivia</button><button class="btn ghost sm" data-act="del" data-id="${esc(i.id)}" aria-label="Elimina ${esc(i.title)}">Elimina</button>`:'');
     return `<div class="frow"><span class="fi" aria-hidden="true">${okThumb(i.thumb)?`<img class="th" src="${i.thumb}" alt="" loading="lazy">`:icon(i)}</span><button class="fn" data-act="open" data-id="${esc(i.id)}"><b>${esc(i.title)}</b><div class="mu sm2">📁 ${esc(origine(i))}</div>${i.note&&tipologia(i)!=='Documenti'?`<div class="mu sm2">${esc(i.note)}</div>`:''}<div class="mu sm2">${info}</div><div class="mu sm2"${tab==='verifica'?' style="color:var(--tx);font-weight:700"':''}>${last}</div></button>${tipi.length>1?`<span class="chip">${esc(tipologia(i))}</span>`:''}${tab==='verifica'?'<span class="chip">Da verificare</span>':''}${acts}<button class="btn ghost sm" data-act="save" data-id="${esc(i.id)}" aria-label="Scarica ${esc(i.title)}">Scarica</button></div>`}).join('');
   const vuoto=t?'Nessun risultato.':err?'':tab==='verifica'?'Nessun documento da verificare.':'Nessun documento in conservazione. Qui arrivano i documenti scaduti o sostituiti.';
   app.innerHTML=`<div class="top"><a class="btn ghost sm" href="index.html" style="text-decoration:none">← Suite</a><input id="qa" type="search" placeholder="Cerca nell’archivio" aria-label="Cerca nell’archivio" value="${esc(q)}"><span class="who">${esc(me.name||me.email||'')}</span><button class="btn ghost sm" id="out">Esci</button></div>
   <div class="wrap"><div class="bar"><h2>Archivio</h2><span class="badge">${p==='w'?'Lettura e scrittura':'Solo lettura'}</span></div>
-  <p class="mu" style="margin:0 0 12px">Le A.S.D. devono conservare i documenti per ${ANNI} anni. In “Da conservare” i documenti non si possono eliminare; finito il periodo passano in “Verifica”.</p>
+  <p class="mu" style="margin:0 0 12px">Le A.S.D. devono conservare i documenti per ${ANNI} anni. In “Da conservare” i documenti non si possono eliminare; finito il periodo passano in “Verifica”, dove si può ripristinare, riarchiviare o eliminare. Un file archiviato per errore si può ripristinare subito, entro ${FINESTRA} giorni.</p>
   ${err?`<p class="err" role="alert">${esc(err)}</p>`:''}
   ${tipi.length>1?`<div class="seg" role="group" aria-label="Tipologia di documento" style="display:flex;flex-wrap:wrap;margin-bottom:8px"><button data-act="tipo" data-id="all" aria-pressed="${tipoSel==='all'}">Tutti (${tutti.length})</button>${tipi.map(x=>`<button data-act="tipo" data-id="${esc(x)}" aria-pressed="${tipoSel===x}">${esc(x)} (${tutti.filter(i=>tipologia(i)===x).length})</button>`).join('')}</div>`:''}
   <div class="seg" role="group" aria-label="Zona dell’archivio"><button data-act="tab" data-id="conservare" aria-pressed="${tab==='conservare'}">Da conservare (${con.length})</button><button data-act="tab" data-id="verifica" aria-pressed="${tab==='verifica'}">Verifica (${ver.length})</button></div>
   <div class="card">${list.length?rows:`<div class="mu">${vuoto}</div>`}</div>
-  ${tab==='verifica'&&ver.length&&!w&&!err?'<p class="mu" style="margin-top:10px">Per eliminare o riarchiviare serve la scrittura su Documenti e su Archivio.</p>':''}</div>`;
+  ${tab==='verifica'&&ver.length&&!w&&!err?'<p class="mu" style="margin-top:10px">Per ripristinare, eliminare o riarchiviare serve la scrittura su Documenti e su Archivio.</p>':''}</div>`;
   if(f){const i=$('#qa');i.focus();i.setSelectionRange(q.length,q.length)}
   $('#qa').oninput=e=>{q=e.target.value;render()};
   $('#out').onclick=()=>signOut(auth).then(()=>location.href='index.html');
@@ -108,7 +119,7 @@ function render(){
     if(a==='tab'){tab=b.dataset.id;tabSet=true;render();return}
     if(a==='tipo'){tipoSel=b.dataset.id;render();return}
     const it=byId(b.dataset.id);if(!it)return;
-    if(a==='open')preview(it);else if(a==='save')download(it);else if(a==='rea')rearchModal(it);else if(a==='del')delModal(it)});
+    if(a==='open')preview(it);else if(a==='save')download(it);else if(a==='rip')ripModal(it);else if(a==='rea')rearchModal(it);else if(a==='del')delModal(it)});
 }
 
 if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora collegato','Compila firebase-config.js con i dati del progetto.')}

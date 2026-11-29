@@ -51,6 +51,15 @@ service cloud.firestore {
     /* Conservazione 10 anni (Archivio): un documento con conservaFinoTs nel futuro non si può eliminare,
        né si può accorciare o togliere il periodo di conservazione. */
     function protetto(d) { return d.get('conservaFinoTs', null) != null && d.conservaFinoTs > request.time; }
+    /* Archiviazione fatta per errore: entro 30 giorni dall'archiviazione si può annullare (ripristino), cioè togliere archiviatoIl, conservaFino e conservaFinoTs.
+       Dopo i 30 giorni il ripristino è possibile solo a conservazione conclusa (Verifica). */
+    function entroFinestra(d) {
+      return d.get('archiviatoIl', '') is string && d.get('archiviatoIl', '').size() == 10
+        && timestamp.date(int(d.archiviatoIl[0:4]), int(d.archiviatoIl[5:7]), int(d.archiviatoIl[8:10])) + duration.value(30, 'd') > request.time;
+    }
+    function senzaArchivio(n) {
+      return n.get('archiviatoIl', null) == null && n.get('conservaFino', null) == null && n.get('conservaFinoTs', null) == null;
+    }
 
     match /sections/{sec}/items/{id}/chunks/{n} {
       allow read: if sec != 'esami' && hasAccount() && level(sec) in ['r', 'w'];
@@ -375,7 +384,8 @@ service cloud.firestore {
       allow update: if hasAccount() && level(sec) == 'w'
         && (!protetto(resource.data)
             || (request.resource.data.get('conservaFinoTs', null) != null
-                && request.resource.data.conservaFinoTs >= resource.data.conservaFinoTs));
+                && request.resource.data.conservaFinoTs >= resource.data.conservaFinoTs)
+            || (entroFinestra(resource.data) && senzaArchivio(request.resource.data)));
       allow delete: if hasAccount() && level(sec) == 'w' && !protetto(resource.data);
     }
   }
