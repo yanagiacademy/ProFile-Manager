@@ -174,6 +174,8 @@ function shell(){
     <fieldset><legend>Evento</legend>
       <label for="nm">Nome dell’evento</label><input id="nm" type="text" autocomplete="off">
       <div class="two"><div><label for="ct">Categoria</label><select id="ct">${Object.entries(CAT1).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div><div><label for="dt">Data</label><input id="dt" type="date"></div></div>
+      <label class="ck" id="rcl"><input type="checkbox" id="rcc"> Crea una cartella per questo evento nella scheda Ricevute</label>
+      <div class="mu" id="rch" style="font-size:.8rem">Le ricevute dell’evento si numerano 1, 2, 3… con la lettera dell’evento (es. 1A, 2A, 3A; l’evento dopo 1B, 2B, 3B).</div><div class="mu" id="rcs" hidden></div>
       <div id="caw" hidden><label for="ca">Specifica quale (Altro)</label><input id="ca" type="text" maxlength="60" autocomplete="off" placeholder="es. Stage, Esame, Cena sociale"></div>
     </fieldset>
     <fieldset><legend>Destinatari</legend>
@@ -240,11 +242,13 @@ function setForm(o){const b=$('#fb'),t=$('#ftg');if(!b)return;b.hidden=!o;t.setA
 function resetForm(open){
   setForm(open);editing=null;FF.forEach(([e])=>$('#'+e).value='');$('#ct').value='seminario';togCa();$('#ht').checked=false;$('#qpp').checked=false;$('#hpp').checked=false;$('#ape').checked=false;$('#aph').checked=false;$('#shw').hidden=true;$('#esx').checked=false;$('#esw').hidden=true;
   $('#fl').value='';$('#cur').textContent='';$('#rml').style.display='none';$('#rmd').checked=false;
+  $('#rcc').checked=false;$('#rcl').hidden=false;$('#rch').hidden=false;$('#rcs').hidden=true;
   sel=new Set();dq='';$('#dq').value='';setModo('tutti');
   $('#ft').textContent='Nuovo evento';$('#sv').textContent='Salva evento';$('#er').textContent=''}
 function edit(ev){
   setForm(true);editing=ev.id;FF.forEach(([e,k])=>$('#'+e).value=ev[k]??'');if(!$('#ct').value)$('#ct').value='altro';togCa();
   $('#ht').checked=!!ev.hotel;$('#qpp').checked=!!ev.quotaPP;$('#hpp').checked=!!ev.hotelPP;$('#ape').checked=!!ev.accompEv;$('#aph').checked=!!ev.accompHotel;$('#shw').hidden=!ev.hotel;$('#esx').checked=!!ev.esterni;$('#esw').hidden=!ev.esterni;$('#fl').value='';$('#rmd').checked=false;
+  $('#rcc').checked=false;{const c=!!ev.ricCart;$('#rcl').hidden=c;$('#rch').hidden=c;$('#rcs').hidden=!c;$('#rcs').textContent=c?'Cartella in Ricevute già creata: lettera '+(ev.ricLettera||'')+'.':''}
   const d=docOf(ev);$('#cur').textContent=d?'Documento attuale: '+d.title+'. Scegli un file per sostituirlo.':'';$('#rml').style.display=d?'flex':'none';
   sel=new Set(ev.dest||[]);dq='';$('#dq').value='';setModo(ristretto(ev)?'scelti':'tutti');
   $('#ft').textContent='Modifica evento';$('#sv').textContent='Salva modifiche';$('#er').textContent='';
@@ -273,6 +277,8 @@ async function save(){
   if(modo==='scelti'&&!sel.size){er.textContent='Scegli almeno un atleta, oppure seleziona «Tutti gli atleti».';return}
   const file=$('#fl').files[0];
   if(file&&file.size>arch.maxBytes()){er.textContent='“'+file.name+'” supera il limite di '+limiteMB()+' MB.';return}
+  const vuoleCart=!!$('#rcc')&&$('#rcc').checked&&!(editing&&(items.find(i=>i.id===editing)||{}).ricCart);
+  if(vuoleCart&&!(rcv&&rcv.ricPronte())){er.textContent='Non riesco a leggere la sezione Ricevute: serve l’accesso a Telegram dalla Chat. Apri la Chat, accedi e riprova (oppure togli la spunta della cartella).';return}
   if(file&&!canUpload())return;
   await collegamenti();
   const D=destCampi(modo==='scelti'?[...sel]:null);
@@ -293,7 +299,12 @@ async function save(){
         if(file.size>MAXB)alert('Il documento supera 20 MB: è salvato solo su Telegram e gli atleti senza Telegram non potranno aprirlo.')
       }catch(e){console.error(e);er.textContent='Evento salvato, ma il documento non è stato caricato ('+arch.errText(e)+'). Riprova da Modifica.';$('#sv').disabled=false;editing=id;return}}
     else if(old&&$('#rmd').checked){await arch.remove(old).catch(()=>{});await updateDoc(doc(db,'sections',SEC,'items',id),{docId:''})}
+    let avvisoCart='';
+    if(vuoleCart){
+      try{const c=await rcv.creaCartella({id,nome:v.nome},items.filter(x=>x.kind==='evento'));await updateDoc(doc(db,'sections',SEC,'items',id),{ricCart:c.id,ricLettera:c.lettera});avvisoCart='Evento salvato. Cartella creata in Ricevute: lettera '+c.lettera+' (ricevute 1'+c.lettera+', 2'+c.lettera+', 3'+c.lettera+'…).'}
+      catch(e){console.error(e);avvisoCart='Evento salvato, ma la cartella in Ricevute NON è stata creata. Riapri l’evento con Modifica, spunta «Crea una cartella…» e riprova.'}}
     resetForm(false);
+    if(avvisoCart)alert(avvisoCart);
     /* nuovo evento creato dall'admin: invio automatico per mail solo se attivo in Mail → Notifiche (di norma l'evento si sceglie e si invia da lì) */
     if(nuovo&&isAdmin())import('./notifiche-motore.js').then(m=>m.sincronizza(db,{solo:['evento']})).catch(e=>console.warn('Notifica evento:',e&&e.message));
   }catch(e){console.error(e);er.textContent='Salvataggio non riuscito. Controlla i permessi e riprova.'}

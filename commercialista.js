@@ -611,7 +611,7 @@ setInterval(()=>{if(me&&perm()!=='n')checkAlerts()},20000);
 const ricasd=()=>items.filter(i=>i.kind==='ricasd');
 const ricArch=()=>archR||(archR=archivio(db,'ricevute',uid));
 const msOf=r=>r.at&&r.at.toMillis?r.at.toMillis():(r.at&&r.at.seconds?r.at.seconds*1000:Date.now());
-const ultimaRic=()=>ricasd().sort((a,b)=>msOf(b)-msOf(a))[0]||null;
+const ultimaRic=()=>ricasd().filter(x=>!x.ricCart).sort((a,b)=>msOf(b)-msOf(a))[0]||null;     /* le ricevute con lettera d'evento (1A, 2A…) non fanno parte della sequenza generale */
 const firmaUlt=()=>{const u=ultimaRic();return u&&Number.isInteger(u.firma)?u.firma:undefined};
 function prossimoNum(){                                   /* in continuità con l'ultima emessa: 12 → 13, 12/2026 → 13/2026 */
   const u=ultimaRic(),m=u&&/^(\D*)(\d+)(.*)$/.exec(String(u.num||''));

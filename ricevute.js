@@ -12,7 +12,8 @@
    Le regole Firestore (firestore.rules) fanno leggere all'atleta soltanto i documenti con ricAtl uguale a una sua scheda. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,deleteDoc} from "./fsx.js";
+import {isCartella,indiceLettera,numeroSuccessivo} from "./ricevute-cartelle.js";
 import {doc as rdoc,collection as rcol,getDoc as rgetDoc,getDocs as rgetDocs,query as rquery,where as rwhere} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {memoBar} from "./promemoria.js";
@@ -29,7 +30,7 @@ tick();setInterval(tick,15000);
 const SEC='ricevute',MAXB=20*1024*1024;
 const METODI=['Contanti','Bonifico','Carta / POS','Altro'];
 let auth,db,col,uid=null,me=null,items=[],atl=[],dir=[],unsubs=[],started=false,sigPerm='',shellOn=false,memo=null,arch=null,errItems=false;
-let q='',fAtl='',fAnno='',vista='';                                   /* lato gestione */
+let q='',fAtl='',fAnno='',fCart='',vista='';                                   /* lato gestione */
 let mioState='load',mio=null,mioId='',mieR=[],mioErr='',mAnno='';      /* lato atleta: mio={ids,nomi} */
 const perm=()=>{if(!me)return 'n';if(me.admin)return 'w';const v=(me.perms||{})[SEC]||'n';return v==='u'?'n':v};
 const gest=()=>perm()==='r'||perm()==='w',scrive=()=>perm()==='w';
@@ -83,6 +84,18 @@ function canWrite(){
 
 /* ---------- lato gestione (admin, commercialista) ---------- */
 const ricList=()=>items.filter(i=>i.ricAtl&&!i.archiviatoIl).sort(cmp);
+/* cartelle per evento (lettera A, B, …): dentro, le ricevute si numerano 1A, 2A, 3A… */
+const cartelle=()=>items.filter(isCartella).sort((a,b)=>indiceLettera(a.ricLettera)-indiceLettera(b.ricLettera));
+const cartOk=r=>!!r.ricCart&&cartelle().some(c=>c.id===r.ricCart);
+const dentro=r=>q.trim()?true:(fCart?r.ricCart===fCart:!cartOk(r));       /* con una ricerca in corso si cerca in tutte le cartelle */
+const proposta=cid=>{const c=cartelle().find(x=>x.id===cid);return c?numeroSuccessivo(c.ricLettera,items.filter(x=>x.ricCart===cid).map(x=>x.ricNum)):''};
+function cartHtml(all){
+  const cs=cartelle(),w=scrive();
+  if(fCart){const c=cs.find(x=>x.id===fCart);if(!c){fCart='';return ''}
+    const vuota=!items.some(x=>x.ricCart===c.id),L=esc(c.ricLettera);
+    return `<div class="hbtn" style="margin:0 0 8px"><button class="btn ghost sm" data-a="up">← Tutte le ricevute</button>${w&&vuota?`<button class="btn ghost sm" data-a="delc" data-id="${esc(c.id)}">Elimina cartella vuota</button>`:''}</div><h3 style="margin:0 0 4px">📁 ${esc(c.title||'Evento')}</h3><div class="mu" style="margin:0 0 10px">Lettera ${L}: le ricevute si numerano 1${L}, 2${L}, 3${L}…</div>`}
+  if(q.trim()||!cs.length)return '';
+  return `<div class="card" style="padding:8px 14px;margin:0 0 12px">${cs.map(c=>{const l=all.filter(r=>r.ricCart===c.id),t=somma(l);return `<button class="tr" data-a="cart" data-id="${esc(c.id)}"><span class="inf"><div><b>📁 ${esc(c.title||'Evento')}</b></div><div class="mu">Lettera ${esc(c.ricLettera)} · ${l.length} ${l.length===1?'ricevuta':'ricevute'}${t?' · totale '+esc(euro(t)):''}</div></span><span class="chips"><span class="chip">${esc(c.ricLettera)}</span></span></button>`}).join('')}</div>`}
 const passa=r=>passaQ(r)&&(!fAtl||r.ricAtl===fAtl)&&(!fAnno||String(r.ricData||'').startsWith(fAnno));
 /* atleti tra cui scegliere: la scheda Atleti (serve la lettura su Atleti) più quelli che hanno già una ricevuta */
 function pickList(){
@@ -93,10 +106,10 @@ function pickList(){
   return [...m.values()].sort((a,b)=>nameOf(a).localeCompare(nameOf(b),'it'))}
 const rowHtml=r=>`<button class="tr" data-a="det" data-id="${esc(r.id)}"><span class="inf"><div><b>${esc(nameOf(r))}</b></div><div class="mu">${esc([fmtD(r.ricData),r.causale,r.ricNum&&'n. '+r.ricNum].filter(Boolean).join(' · '))}</div></span>${typeof r.importo==='number'?`<span class="chips"><span class="chip ok">${esc(euro(r.importo))}</span></span>`:''}</button>`;
 function gestHtml(){
-  const w=scrive(),all=ricList(),L=all.filter(passa),tot=somma(L),atls=new Map();
+  const w=scrive(),all=ricList(),L=all.filter(r=>passa(r)&&dentro(r)),tot=somma(L),atls=new Map();
   all.forEach(r=>atls.set(r.ricAtl,nameOf(r)));
   return `${errItems?'<div class="card" role="alert" style="margin-bottom:12px"><b>Dati non completi</b><div class="mu">Non riesco a leggere tutte le ricevute. Accedi a Telegram dalla pagina <a href="chat.html">Chat</a> e riapri questa pagina.</div></div>':''}
-    <div class="hbtn" style="margin:0 0 12px">${w?'<button class="btn sm" data-a="new">+ Carica ricevuta</button>':''}<button class="btn ghost sm" data-a="csv">Scarica CSV</button></div>
+    ${cartHtml(all)}<div class="hbtn" style="margin:0 0 12px">${w?'<button class="btn sm" data-a="new">+ Carica ricevuta</button>':''}<button class="btn ghost sm" data-a="csv">Scarica CSV</button></div>
     <div class="flt"><select id="fa" aria-label="Filtra per atleta"><option value="">Tutti gli atleti</option>${[...atls].sort((a,b)=>a[1].localeCompare(b[1],'it')).map(([id,n])=>`<option value="${esc(id)}" ${id===fAtl?'selected':''}>${esc(n)}</option>`).join('')}</select>
       <select id="fy" aria-label="Filtra per anno"><option value="">Tutti gli anni</option>${anniDi(all).map(y=>`<option value="${y}" ${y===fAnno?'selected':''}>${y}</option>`).join('')}</select></div>
     <div class="mu" style="margin:0 0 8px" role="status">${L.length} ${L.length===1?'ricevuta':'ricevute'}${tot?' · totale '+esc(euro(tot)):''}</div>
@@ -122,18 +135,19 @@ function openDetail(r){
 /* carica una nuova ricevuta (r nullo) oppure modifica i dati di una esistente: per cambiare il file si elimina e si ricarica */
 function openForm(r,pre){
   if(!r&&!canWrite())return;
-  const t=r||pre||{},list=pickList();
+  const t=r||pre||{},list=pickList(),k0=t.ricCart??(r?'':fCart);
   const body=`<label for="fa2">Atleta</label><select id="fa2"><option value="">Scegli l’atleta…</option>${list.map(a=>`<option value="${esc(a.id)}" ${a.id===t.ricAtl?'selected':''}>${esc(nameOf(a))}</option>`).join('')}</select>
     ${list.length?'':'<div class="mu" style="margin-top:6px">L’elenco atleti è vuoto: serve il permesso di lettura su Atleti e l’accesso a Telegram dalla Chat.</div>'}
     <div class="two"><div><label for="fd">Data del pagamento</label><input id="fd" type="date" value="${esc(t.ricData||oggi())}"></div>
       <div><label for="fi">Importo in euro (facoltativo)</label><input id="fi" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 45,00" value="${typeof t.importo==='number'?esc(String(t.importo).replace('.',',')):''}"></div></div>
     <label for="fc">Causale (facoltativa)</label><input id="fc" type="text" autocomplete="off" maxlength="120" placeholder="es. Quota associativa 2026/27" value="${esc(t.causale||'')}">
-    <div class="two"><div><label for="fn">N. ricevuta (facoltativo)</label><input id="fn" type="text" autocomplete="off" maxlength="40" value="${esc(t.ricNum||'')}"></div>
+    <div class="two"><div><label for="fn">N. ricevuta (facoltativo)</label><input id="fn" type="text" autocomplete="off" maxlength="40" value="${esc(t.ricNum||(!r&&k0?proposta(k0):''))}"></div>
       <div><label for="fm">Modalità (facoltativa)</label><select id="fm"><option value=""></option>${METODI.map(m=>`<option ${m===t.metodo?'selected':''}>${m}</option>`).join('')}</select></div></div>
+    <label for="fk">Cartella (evento)</label><select id="fk"><option value="">Nessuna cartella</option>${cartelle().map(c=>`<option value="${esc(c.id)}" ${c.id===k0?'selected':''}>${esc(c.title||'Evento')} (${esc(c.ricLettera)})</option>`).join('')}</select><div class="mu" style="font-size:.8rem;margin-top:4px">Con una cartella scelta, se lasci vuoto il numero viene assegnato in automatico (1A, 2A…).</div>
     ${r?`<p class="mu" style="margin:12px 0 0">File attuale: ${esc(r.title||'')}.</p><label for="ff">Sostituisci il file (facoltativo, max 20 MB)</label><input id="ff" type="file" accept="application/pdf,image/*"><p class="mu" style="font-size:.8rem;margin:4px 0 0">Il file vecchio resta in Archivio per 10 anni.</p>`
        :'<label for="ff">File della ricevuta (PDF o foto, max 20 MB)</label><input id="ff" type="file" accept="application/pdf,image/*">'}
     <p class="mu" style="font-size:.8rem;margin:10px 0 0">L’atleta la vede in «Le mie ricevute» se ha un account con la stessa email inserita nella sua scheda Atleti.</p>`;
-  modal(r?'Modifica la ricevuta':'Carica una ricevuta',body,{ok:r?'Salva':'Carica',onSave:async(o,er)=>{
+  const mo=modal(r?'Modifica la ricevuta':'Carica una ricevuta',body,{ok:r?'Salva':'Carica',onSave:async(o,er)=>{
     const g=id=>o.querySelector('#'+id).value.trim();
     const aid=g('fa2'),a=list.find(x=>x.id===aid);
     if(!a){er.textContent='Scegli l’atleta.';return false}
@@ -145,6 +159,10 @@ function openForm(r,pre){
     if(f&&f.size>MAXB){er.textContent='Il file supera i 20 MB: l’atleta non potrebbe scaricarlo. Riducilo e riprova.';return false}
     if(!canWrite())return false;
     const v={ricAtl:aid,nome:a.nome,cognome:a.cognome,ricData:d,importo:imp,causale:g('fc'),ricNum:g('fn'),metodo:g('fm')};
+    v.ricCart=g('fk');
+    if(v.ricCart&&!cartelle().some(c=>c.id===v.ricCart)){er.textContent='La cartella scelta non esiste più.';return false}
+    if(v.ricCart&&!v.ricNum)v.ricNum=proposta(v.ricCart);
+    if(v.ricCart&&items.some(x=>x.id!==(r&&r.id)&&!x.archiviatoIl&&x.ricCart===v.ricCart&&String(x.ricNum||'').trim().toLowerCase()===v.ricNum.toLowerCase())){er.textContent='Il numero '+v.ricNum+' è già usato in questa cartella.';return false}
     v.note=[nameOf(a),v.causale,imp!=null&&euro(imp),v.ricNum&&'n. '+v.ricNum].filter(Boolean).join(' · ');
     if(r&&!f){await updateDoc(doc(db,'sections',SEC,'items',r.id),v);return}
     er.textContent='Caricamento…';
@@ -154,7 +172,10 @@ function openForm(r,pre){
     catch(x){console.error(x);er.textContent='Caricamento non riuscito ('+arch.errText(x)+'). Riprova.';return false}
     if(r){try{await archiviaFile(db,r,SEC,{tipo:'Ricevute',origine:'Ricevute · '+nameOf(r),note:r.note||'',motivo:'file sostituito'})}
       catch(x){console.error(x);er.textContent='Il nuovo file è stato caricato, ma il vecchio non si è archiviato: toglilo dall’elenco con «Archivia».';return false}}
-    if(me.admin)import('./notifiche-motore.js').then(m=>m.notificaSubito(db,['ricevuta'])).catch(e=>console.warn('Notifica ricevuta:',e&&e.message))}})}
+    if(me.admin)import('./notifiche-motore.js').then(m=>m.notificaSubito(db,['ricevuta'])).catch(e=>console.warn('Notifica ricevuta:',e&&e.message))}});
+  /* scegliendo la cartella, il numero viene proposto in automatico (solo se vuoto o ancora quello proposto) */
+  const fk=mo.querySelector('#fk'),fn=mo.querySelector('#fn');
+  if(fk&&fn&&!r){let auto=fn.value;fk.onchange=()=>{if(fn.value.trim()===''||fn.value===auto){auto=fk.value?proposta(fk.value):'';fn.value=auto}}}}
 
 /* elenco minimo atleti (nome e cognome) per chi non ha la lettura su Atleti: lo tiene aggiornato l'admin */
 const sigDir=new Map();
@@ -252,7 +273,14 @@ function onChange(e){
 async function onClick(e){
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=b.dataset.id,r=items.find(i=>i.id===id)||mieR.find(i=>i.id===id);
-  if(a==='new')openForm(null);
+  if(a==='cart'){fCart=id;paintMain()}
+  else if(a==='up'){fCart='';paintMain()}
+  else if(a==='delc'){
+    const c=cartelle().find(x=>x.id===id);if(!c||items.some(x=>x.ricCart===id)||!canWrite())return;
+    if(!confirm('Eliminare la cartella vuota «'+(c.title||'')+'»? La lettera '+c.ricLettera+' non verrà assegnata a un altro evento.'))return;
+    try{await deleteDoc(doc(db,'sections',SEC,'items',id));fCart=''}catch(x){console.error(x);alert('Eliminazione non riuscita. Riprova.')}
+    paintMain()}
+  else if(a==='new')openForm(null);
   else if(a==='csv')exportCsv();
   else if(a==='det'&&r)openDetail(r);
   else if(a==='vista'){vista=b.dataset.v;paintMain()}

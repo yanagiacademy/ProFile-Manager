@@ -4,7 +4,8 @@
    • Interni: la copia blu diventa una normale ricevuta di sections/ricevute (ricAtl): l'atleta la legge in «Le mie ricevute».
    • Esterni: la copia blu si può inviare per e-mail all'associazione (Gmail dell'ASD, stesso ponte delle notifiche) e si può aprire/scaricare.
    La ricevuta resta legata all'iscrizione (campi evId, evRid, evTipo nel registro) per mostrarla nell'elenco di Eventi. */
-import {doc,collection,onSnapshot,setDoc,updateDoc,serverTimestamp} from "./fsx.js";
+import {doc,collection,onSnapshot,addDoc,setDoc,updateDoc,serverTimestamp} from "./fsx.js";
+import {isCartella,prossimaLettera,numeroSuccessivo} from "./ricevute-cartelle.js";
 import {archivio} from "./archivio.js";
 import {showPreview} from "./file-tools.js";
 import {disegna,righePer,importoInLettere,pdfDaCanvas,prossimaFirma} from "./ricevute-asd.js";
@@ -38,21 +39,25 @@ function modal(titolo){
   return {o,body:o.querySelector('[data-b]'),close}}
 
 export function ricevuteEvento(db,{uid}){
-  let reg=[],ric=[],regOk=false,un=[],cbs=new Set(),archC=null,archR=null;
+  let reg=[],ric=[],regOk=false,ricOk=false,un=[],cbs=new Set(),archC=null,archR=null;
   const getArch=()=>archC||(archC=archivio(db,'commercialista',uid)),ricArch=()=>archR||(archR=archivio(db,'ricevute',uid));
   const notifica=()=>cbs.forEach(f=>{try{f()}catch(e){console.error(e)}});
   const ricasd=()=>reg.filter(i=>i.kind==='ricasd');
 
   /* numero successivo: stesso formato dell'ultima ricevuta emessa; si guarda anche il numero più alto già usato (Ricevute ASD e sezione Ricevute) */
-  function prossimoNum(){
-    const asd=ricasd().sort((a,b)=>msOf(b)-msOf(a));
-    const ultimaRic=ric.filter(r=>/\d/.test(String(r.ricNum||''))).sort((a,b)=>(b.ricTs||0)-(a.ricTs||0))[0];
+  /* evento con cartella in Ricevute (e la cartella esiste ancora): numeri progressivi + lettera dell'evento (1A, 2A, 3A…) */
+  const cartDi=ev=>ev&&ev.ricCart?(ric.find(c=>isCartella(c)&&c.id===ev.ricCart)||null):null;
+  function prossimoNum(ev){
+    const cart=cartDi(ev);
+    if(cart)return numeroSuccessivo(cart.ricLettera,[...ricasd().filter(x=>x.evId===ev.id).map(x=>x.num),...ric.filter(x=>x.ricCart===cart.id).map(x=>x.ricNum)]);
+    const asd=ricasd().filter(x=>!x.ricCart).sort((a,b)=>msOf(b)-msOf(a)),ricG=ric.filter(x=>!x.ricCart);   /* numeri 1A, 2A… (cartelle evento) esclusi dalla sequenza generale */
+    const ultimaRic=ricG.filter(r=>/\d/.test(String(r.ricNum||''))).sort((a,b)=>(b.ricTs||0)-(a.ricTs||0))[0];
     const base=asd[0]?String(asd[0].num||''):ultimaRic?String(ultimaRic.ricNum||''):'';
     const m=/^(\D*)(\d+)(.*)$/.exec(base);
     if(!m)return '1';
     const [,pre,dig,suf]=m,re=new RegExp('^'+reEsc(pre)+'(\\d+)'+reEsc(suf)+'$');
     let max=parseInt(dig,10);
-    for(const n of [...asd.map(x=>x.num),...ric.map(x=>x.ricNum)]){const mm=re.exec(String(n||'').trim());if(mm)max=Math.max(max,parseInt(mm[1],10))}
+    for(const n of [...asd.map(x=>x.num),...ricG.map(x=>x.ricNum)]){const mm=re.exec(String(n||'').trim());if(mm)max=Math.max(max,parseInt(mm[1],10))}
     return pre+String(max+1).padStart(dig.length,'0')+suf}
   const firmaUlt=()=>{const u=ricasd().sort((a,b)=>msOf(b)-msOf(a))[0];return u&&Number.isInteger(u.firma)?u.firma:undefined};
 
@@ -62,10 +67,17 @@ export function ricevuteEvento(db,{uid}){
       if(cb)cbs.add(cb);
       if(un.length)return;
       un.push(onSnapshot(collection(db,'sections','commercialista','items'),s=>{reg=s.docs.map(d=>({id:d.id,...d.data()}));regOk=true;notifica()},e=>{regOk=false;console.warn('Ricevute ASD:',e&&e.message)}));
-      un.push(onSnapshot(collection(db,'sections','ricevute','items'),s=>{ric=s.docs.map(d=>({id:d.id,...d.data()}));notifica()},e=>console.warn('Ricevute:',e&&e.message)))},
+      un.push(onSnapshot(collection(db,'sections','ricevute','items'),s=>{ric=s.docs.map(d=>({id:d.id,...d.data()}));ricOk=true;notifica()},e=>console.warn('Ricevute:',e&&e.message)))},
     stop(){un.forEach(f=>{try{f()}catch(e){}});un=[];cbs.clear()},
     onChange(f){cbs.add(f);return()=>cbs.delete(f)},
     pronte:()=>regOk,
+    ricPronte:()=>ricOk,
+    /* crea (una sola volta) la cartella dell'evento in Ricevute con la prossima lettera libera; altriConLettera = gli eventi (per non riusare mai una lettera) */
+    async creaCartella(ev,altriConLettera){
+      const ex=ric.find(c=>isCartella(c)&&c.evId===ev.id);if(ex)return {id:ex.id,lettera:ex.ricLettera};
+      const l=prossimaLettera(ric.filter(isCartella),altriConLettera);
+      const r=await addDoc(collection(db,'sections','ricevute','items'),{kind:'folder',title:ev.nome,ricLettera:l,evId:ev.id,parent:'',note:('Cartella delle ricevute · '+ev.nome+' · lettera '+l).slice(0,300),by:uid,at:serverTimestamp()});
+      return {id:r.id,lettera:l}},
     /* ricevuta già emessa per quell'iscrizione (interna o esterna) */
     di:rid=>ricasd().filter(x=>x.evRid===rid&&!x.archiviatoIl).sort((a,b)=>msOf(b)-msOf(a))[0]||null,
     apri(r,copia){
@@ -82,7 +94,7 @@ export function ricevuteEvento(db,{uid}){
       let firma=prossimaFirma(firmaUlt()),T=0,busy=false;
       const est=o.tipo==='est';
       M.body.innerHTML=`<p class="mu" style="margin:6px 0">Ricevuta a modulo, in continuità con quelle già emesse (Commercialista → Ricevute ASD). Si salva la copia verde per l’ASD${o.atl?' e la copia blu arriva all’atleta in «Le mie ricevute»':est&&o.email?' e puoi inviare la copia blu all’associazione per e-mail':''}.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="rv-n">N. ricevuta</label><input id="rv-n" type="text" autocomplete="off" maxlength="40" value="${esc(prossimoNum())}"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="rv-n">N. ricevuta</label><input id="rv-n" type="text" autocomplete="off" maxlength="40" value="${esc(prossimoNum(o.ev))}"></div>
           <div><label for="rv-d">Data</label><input id="rv-d" type="date" value="${oggi()}"></div></div>
         <label for="rv-da">Ricevuto da</label><input id="rv-da" type="text" autocomplete="off" maxlength="80" value="${esc(o.da||'')}">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="rv-i">Importo in euro</label><input id="rv-i" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 45,00" value="${o.cent>0?esc(String(o.cent/100).replace('.',',')):''}"></div>
@@ -130,7 +142,7 @@ export function ricevuteEvento(db,{uid}){
           const verdeId=await getArch().save(fV,{ricasd:ref.id},p=>{er.textContent='Salvataggio della copia ASD: '+p+'%'});
           rec={kind:'ricasd',num:d.num,data:d.data,da:d.da,dett:[],cent:d.cent,lett:d.lett,per:d.per,firma:d.firma,
             atlBlu:o.atl?o.atl.id:'',atlNome:o.atl?o.atl.nome:'',atlCognome:o.atl?o.atl.cognome:'',verdeId,fb:false,
-            evId:o.ev.id,evRid:o.rid,evTipo:o.tipo,
+            evId:o.ev.id,evRid:o.rid,evTipo:o.tipo,ricCart:(cartDi(o.ev)||{}).id||'',
             title:'Ricevuta n. '+d.num+' · '+d.da,
             note:['Ricevuta n. '+d.num,d.da,euro(d.cent),fmtD(d.data),d.per].filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,300)};
           await setDoc(ref,{...rec,by:uid,at:serverTimestamp()})}
@@ -142,7 +154,7 @@ export function ricevuteEvento(db,{uid}){
             const pb=await pdfDaCanvas(await disegna(rec,'blu')),f=new File([pb],nomeFile(rec,'')+'.pdf',{type:'application/pdf'});
             const cau=String(d.per).replace(/\s+/g,' ').slice(0,120),v={ricAtl:o.atl.id,nome:o.atl.nome,cognome:o.atl.cognome,ricData:d.data,importo:d.cent/100,causale:cau,ricNum:String(d.num),metodo:'Bonifico',asdId:ref.id};
             v.note=[(o.atl.cognome+' '+o.atl.nome).trim(),cau,euro(d.cent),'n. '+d.num].filter(Boolean).join(' · ');
-            const bid=await ricArch().save(f,{...v,ricTs:Date.now(),evId:o.ev.id,ricUid:o.uid||'',fb:true},p=>{er.textContent='Invio della copia blu: '+p+'%'});
+            const cart=cartDi(o.ev),bid=await ricArch().save(f,{...v,ricTs:Date.now(),ricCart:cart?cart.id:'',evId:o.ev.id,ricUid:o.uid||'',fb:true},p=>{er.textContent='Invio della copia blu: '+p+'%'});
             await updateDoc(doc(col,ref.id),{bluId:bid}).catch(x=>console.warn(x));
             msg+=' Copia blu inviata all’atleta (la trova in «Le mie ricevute»).'}
           catch(e){console.error(e);msg+=' La copia blu NON è arrivata all’atleta ('+ricArch().errText(e)+'): puoi aprirla e scaricarla da «Copia blu».'}}

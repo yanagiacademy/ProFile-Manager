@@ -177,14 +177,22 @@ const solo=s=>!!me&&!me.admin&&(me.perms||{})[key(s)]==='u';
 const allItems=()=>SEC.filter(s=>s!=='Cestino').flatMap(s=>(items[key(s)]||[]).map(i=>({...i,sec:s}))).filter(i=>!i.lesson&&!i.evento&&(!i.tesAtl||i.archiviatoIl)&&(!i.archiviatoIl||perm('Archivio')!=='n')).map(i=>i.archiviatoIl?{...i,sec:'Archivio'}:i);
 /* File importanti = documenti con la stella (da Documenti) + eventuali voci inserite a mano; Lezioni = solo le lezioni, senza i file allegati */
 const count=s=>{const k=key(s),its=items[k]||[];
-  if(k==='file-importanti')return (items.documenti||[]).filter(i=>i.star).length+its.length;
-  if(k==='documenti')return its.filter(i=>!i.archiviatoIl).length;
-  if(k==='archivio')return [...(items.documenti||[]),...(items.tessere||[])].filter(archiviato).length;
+  /* si contano solo gli elementi veri: niente cartelle, niente file archiviati (stanno in Archivio), niente allegati di lezioni o eventi */
+  const fileAtt=i=>i.kind!=='folder'&&!i.archiviatoIl&&!i.lesson&&!i.evento;
+  if(k==='file-importanti')return (items.documenti||[]).filter(i=>i.star&&fileAtt(i)).length+its.filter(fileAtt).length;
+  if(k==='documenti')return its.filter(i=>i.kind==='file'&&fileAtt(i)).length;
+  if(k==='video'||k==='foto')return its.filter(fileAtt).length;
+  if(k==='archivio')return ['documenti','tessere','video','foto','ricevute','commercialista'].reduce((n,x)=>n+(items[x]||[]).filter(archiviato).length,0);
   if(k==='documenti-in-scadenza')return (items.documenti||[]).filter(inScadenza).length;
   if(k==='lezioni')return its.filter(i=>i.kind!=='file'&&i.stato!=='prog').length;
   if(k==='eventi')return its.filter(i=>i.kind==='evento').length;
   if(k==='tessere')return its.filter(i=>i.kind==='tessera').length;
   if(k==='ordini')return its.filter(i=>i.kind==='prodotto').length;
+  if(k==='ricevute')return its.filter(i=>i.ricAtl&&!i.archiviatoIl).length;
+  if(k==='commercialista')return its.filter(i=>i.kind==='voce').length;
+  if(k==='atleti')return its.filter(a=>!a.kind||a.kind==='atleta').length;
+  if(k==='corsi')return its.filter(i=>i.kind==='corso'||(!i.kind&&i.nome)).length;
+  if(k==='materiale'||k==='cassetta-medica'||k==='calendario-timeline'){const kd={materiale:'materiale','cassetta-medica':'cassetta','calendario-timeline':'tappa'}[k];return its.filter(i=>i.kind===kd||(!i.kind&&(i.nome||i.titolo))).length}
   if(k==='cestino')return its.filter(i=>me.admin||['r','w'].includes((me.perms||{})[i.sec])).length;
   return its.length};
 
