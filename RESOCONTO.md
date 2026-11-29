@@ -19,6 +19,12 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
 
+## NOVITÀ (29/11) – RICEVUTE: CARTELLE FISSE «RICEVUTE ORDINARIE» E «RICEVUTE ORDINI»
+- In Ricevute (admin/commercialista) in cima ci sono sempre due cartelle: «Ricevute ordinarie» (tutte le ricevute che non derivano da eventi né da ordini) e «Ricevute ordini» (le ricevute degli ordini), poi le cartelle degli eventi con lettera. Sono cartelle fisse (nessun documento da creare, nessun Telegram in più): la ricevuta porta ricCart = 'ordinarie' | 'ordini' | id della cartella evento.
+- Dove va ogni ricevuta: caricata a mano → tendina «Cartella» (predefinita: Ricevute ordinarie, o la cartella aperta in quel momento); le VECCHIE senza cartella e senza evento → Ricevute ordinarie; derivate da un evento con cartella → la cartella dell'evento; derivate da un evento SENZA cartella → restano fuori da ogni cartella (nell'elenco principale); con il campo ordId → Ricevute ordini in automatico.
+- NON FATTO: oggi la sezione Ordini non emette ricevute (c'è solo il flusso prezzo → bonifico → fornitore → consegna), quindi in «Ricevute ordini» finiscono per ora solo quelle caricate a mano scegliendo la cartella. Se serve, si può aggiungere «Emetti ricevuta» in Ordini quando il pagamento è verificato (stesso modulo e stessa numerazione generale delle altre ricevute).
+- File: ricevute.js. NON provato nel browser.
+
 ## NOVITÀ (29/11) – RICEVUTE: CARTELLE PER EVENTO E NUMERI 1A, 2A, 3A · CONTEGGI DELLA HOME
 - EVENTI → il modulo evento (admin) ha la spunta «Crea una cartella per questo evento nella scheda Ricevute» (anche da Modifica, se l'evento non ce l'ha già). Crea in sections/ricevute una cartella (kind 'folder', ricLettera, evId) e salva sull'evento ricCart e ricLettera. LETTERE: A, B, … Z, AA, AB…, in ordine; non si riusano mai (si guardano cartelle ed eventi). Serve l'accesso a Telegram (come per le altre scritture): se la sezione Ricevute non è leggibile il modulo lo dice e non salva.
 - NUMERI: dentro la cartella le ricevute sono «N + lettera» con N progressivo: Evento Tizio 1A, 2A, 3A…; Evento Caio 1B, 2B, 3B… Il prossimo si calcola sul più alto già usato nella cartella (anche archiviato) e tra le ricevute ASD dell'evento.

@@ -86,16 +86,19 @@ function canWrite(){
 const ricList=()=>items.filter(i=>i.ricAtl&&!i.archiviatoIl).sort(cmp);
 /* cartelle per evento (lettera A, B, …): dentro, le ricevute si numerano 1A, 2A, 3A… */
 const cartelle=()=>items.filter(isCartella).sort((a,b)=>indiceLettera(a.ricLettera)-indiceLettera(b.ricLettera));
-const cartOk=r=>!!r.ricCart&&cartelle().some(c=>c.id===r.ricCart);
-const dentro=r=>q.trim()?true:(fCart?r.ricCart===fCart:!cartOk(r));       /* con una ricerca in corso si cerca in tutte le cartelle */
+/* cartelle fisse: «Ricevute ordinarie» (tutte quelle che non derivano da eventi né da ordini, comprese le vecchie senza cartella) e «Ricevute ordini» */
+const FISSE=[{id:'ordinarie',title:'Ricevute ordinarie',fissa:1,info:'Le ricevute che non derivano da eventi né da ordini.'},{id:'ordini',title:'Ricevute ordini',fissa:1,info:'Le ricevute degli ordini.'}];
+/* in quale cartella sta una ricevuta: quella scelta; se derivata da un evento senza cartella resta fuori da ogni cartella (''); altrimenti Ricevute ordinarie */
+const cartOf=r=>{if(r.ricCart==='ordini'||r.ricCart==='ordinarie')return r.ricCart;if(r.ricCart&&cartelle().some(c=>c.id===r.ricCart))return r.ricCart;if(r.ordId)return 'ordini';return r.evId?'':'ordinarie'};
+const dentro=r=>q.trim()?true:(fCart?cartOf(r)===fCart:cartOf(r)==='');       /* con una ricerca in corso si cerca in tutte le cartelle */
 const proposta=cid=>{const c=cartelle().find(x=>x.id===cid);return c?numeroSuccessivo(c.ricLettera,items.filter(x=>x.ricCart===cid).map(x=>x.ricNum)):''};
 function cartHtml(all){
-  const cs=cartelle(),w=scrive();
+  const cs=[...FISSE,...cartelle()],w=scrive();
   if(fCart){const c=cs.find(x=>x.id===fCart);if(!c){fCart='';return ''}
-    const vuota=!items.some(x=>x.ricCart===c.id),L=esc(c.ricLettera);
-    return `<div class="hbtn" style="margin:0 0 8px"><button class="btn ghost sm" data-a="up">← Tutte le ricevute</button>${w&&vuota?`<button class="btn ghost sm" data-a="delc" data-id="${esc(c.id)}">Elimina cartella vuota</button>`:''}</div><h3 style="margin:0 0 4px">📁 ${esc(c.title||'Evento')}</h3><div class="mu" style="margin:0 0 10px">Lettera ${L}: le ricevute si numerano 1${L}, 2${L}, 3${L}…</div>`}
-  if(q.trim()||!cs.length)return '';
-  return `<div class="card" style="padding:8px 14px;margin:0 0 12px">${cs.map(c=>{const l=all.filter(r=>r.ricCart===c.id),t=somma(l);return `<button class="tr" data-a="cart" data-id="${esc(c.id)}"><span class="inf"><div><b>📁 ${esc(c.title||'Evento')}</b></div><div class="mu">Lettera ${esc(c.ricLettera)} · ${l.length} ${l.length===1?'ricevuta':'ricevute'}${t?' · totale '+esc(euro(t)):''}</div></span><span class="chips"><span class="chip">${esc(c.ricLettera)}</span></span></button>`}).join('')}</div>`}
+    const vuota=!c.fissa&&!items.some(x=>x.ricCart===c.id),L=esc(c.ricLettera||'');
+    return `<div class="hbtn" style="margin:0 0 8px"><button class="btn ghost sm" data-a="up">← Tutte le ricevute</button>${w&&vuota?`<button class="btn ghost sm" data-a="delc" data-id="${esc(c.id)}">Elimina cartella vuota</button>`:''}</div><h3 style="margin:0 0 4px">📁 ${esc(c.title||'Evento')}</h3><div class="mu" style="margin:0 0 10px">${c.fissa?esc(c.info):`Lettera ${L}: le ricevute si numerano 1${L}, 2${L}, 3${L}…`}</div>`}
+  if(q.trim())return '';
+  return `<div class="card" style="padding:8px 14px;margin:0 0 12px">${cs.map(c=>{const l=all.filter(r=>cartOf(r)===c.id),t=somma(l);return `<button class="tr" data-a="cart" data-id="${esc(c.id)}"><span class="inf"><div><b>📁 ${esc(c.title||'Evento')}</b></div><div class="mu">${c.fissa?'':'Lettera '+esc(c.ricLettera)+' · '}${l.length} ${l.length===1?'ricevuta':'ricevute'}${t?' · totale '+esc(euro(t)):''}</div></span>${c.fissa?'':`<span class="chips"><span class="chip">${esc(c.ricLettera)}</span></span>`}</button>`}).join('')}</div>`}
 const passa=r=>passaQ(r)&&(!fAtl||r.ricAtl===fAtl)&&(!fAnno||String(r.ricData||'').startsWith(fAnno));
 /* atleti tra cui scegliere: la scheda Atleti (serve la lettura su Atleti) più quelli che hanno già una ricevuta */
 function pickList(){
@@ -135,7 +138,7 @@ function openDetail(r){
 /* carica una nuova ricevuta (r nullo) oppure modifica i dati di una esistente: per cambiare il file si elimina e si ricarica */
 function openForm(r,pre){
   if(!r&&!canWrite())return;
-  const t=r||pre||{},list=pickList(),k0=t.ricCart??(r?'':fCart);
+  const t=r||pre||{},list=pickList(),k0=t.ricCart??(r?cartOf(r):(pre&&pre.ev?'':(fCart||'ordinarie')));
   const body=`<label for="fa2">Atleta</label><select id="fa2"><option value="">Scegli l’atleta…</option>${list.map(a=>`<option value="${esc(a.id)}" ${a.id===t.ricAtl?'selected':''}>${esc(nameOf(a))}</option>`).join('')}</select>
     ${list.length?'':'<div class="mu" style="margin-top:6px">L’elenco atleti è vuoto: serve il permesso di lettura su Atleti e l’accesso a Telegram dalla Chat.</div>'}
     <div class="two"><div><label for="fd">Data del pagamento</label><input id="fd" type="date" value="${esc(t.ricData||oggi())}"></div>
@@ -143,7 +146,7 @@ function openForm(r,pre){
     <label for="fc">Causale (facoltativa)</label><input id="fc" type="text" autocomplete="off" maxlength="120" placeholder="es. Quota associativa 2026/27" value="${esc(t.causale||'')}">
     <div class="two"><div><label for="fn">N. ricevuta (facoltativo)</label><input id="fn" type="text" autocomplete="off" maxlength="40" value="${esc(t.ricNum||(!r&&k0?proposta(k0):''))}"></div>
       <div><label for="fm">Modalità (facoltativa)</label><select id="fm"><option value=""></option>${METODI.map(m=>`<option ${m===t.metodo?'selected':''}>${m}</option>`).join('')}</select></div></div>
-    <label for="fk">Cartella (evento)</label><select id="fk"><option value="">Nessuna cartella</option>${cartelle().map(c=>`<option value="${esc(c.id)}" ${c.id===k0?'selected':''}>${esc(c.title||'Evento')} (${esc(c.ricLettera)})</option>`).join('')}</select><div class="mu" style="font-size:.8rem;margin-top:4px">Con una cartella scelta, se lasci vuoto il numero viene assegnato in automatico (1A, 2A…).</div>
+    <label for="fk">Cartella (evento)</label><select id="fk"><option value="">Nessuna cartella</option>${[...FISSE,...cartelle()].map(c=>`<option value="${esc(c.id)}" ${c.id===k0?'selected':''}>${esc(c.title||'Evento')}${c.fissa?'':' ('+esc(c.ricLettera)+')'}</option>`).join('')}</select><div class="mu" style="font-size:.8rem;margin-top:4px">Ricevute ordinarie: quelle che non derivano da eventi né da ordini. Scegliendo la cartella di un evento, se lasci vuoto il numero viene assegnato in automatico (1A, 2A…).</div>
     ${r?`<p class="mu" style="margin:12px 0 0">File attuale: ${esc(r.title||'')}.</p><label for="ff">Sostituisci il file (facoltativo, max 20 MB)</label><input id="ff" type="file" accept="application/pdf,image/*"><p class="mu" style="font-size:.8rem;margin:4px 0 0">Il file vecchio resta in Archivio per 10 anni.</p>`
        :'<label for="ff">File della ricevuta (PDF o foto, max 20 MB)</label><input id="ff" type="file" accept="application/pdf,image/*">'}
     <p class="mu" style="font-size:.8rem;margin:10px 0 0">L’atleta la vede in «Le mie ricevute» se ha un account con la stessa email inserita nella sua scheda Atleti.</p>`;
@@ -160,9 +163,9 @@ function openForm(r,pre){
     if(!canWrite())return false;
     const v={ricAtl:aid,nome:a.nome,cognome:a.cognome,ricData:d,importo:imp,causale:g('fc'),ricNum:g('fn'),metodo:g('fm')};
     v.ricCart=g('fk');
-    if(v.ricCart&&!cartelle().some(c=>c.id===v.ricCart)){er.textContent='La cartella scelta non esiste più.';return false}
+    if(v.ricCart&&!FISSE.some(c=>c.id===v.ricCart)&&!cartelle().some(c=>c.id===v.ricCart)){er.textContent='La cartella scelta non esiste più.';return false}
     if(v.ricCart&&!v.ricNum)v.ricNum=proposta(v.ricCart);
-    if(v.ricCart&&items.some(x=>x.id!==(r&&r.id)&&!x.archiviatoIl&&x.ricCart===v.ricCart&&String(x.ricNum||'').trim().toLowerCase()===v.ricNum.toLowerCase())){er.textContent='Il numero '+v.ricNum+' è già usato in questa cartella.';return false}
+    if(v.ricCart&&cartelle().some(c=>c.id===v.ricCart)&&items.some(x=>x.id!==(r&&r.id)&&!x.archiviatoIl&&x.ricCart===v.ricCart&&String(x.ricNum||'').trim().toLowerCase()===v.ricNum.toLowerCase())){er.textContent='Il numero '+v.ricNum+' è già usato in questa cartella.';return false}
     v.note=[nameOf(a),v.causale,imp!=null&&euro(imp),v.ricNum&&'n. '+v.ricNum].filter(Boolean).join(' · ');
     if(r&&!f){await updateDoc(doc(db,'sections',SEC,'items',r.id),v);return}
     er.textContent='Caricamento…';
