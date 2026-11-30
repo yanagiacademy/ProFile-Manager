@@ -307,14 +307,14 @@ function ripristinaForm(st,skip){
 const inForm=()=>{const a=document.activeElement;return !!(a&&app.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))};
 /* ridisegno causato da aggiornamenti in sottofondo: mentre si scrive o si sceglie in «Ordina» si rimanda a dopo (altrimenti sparirebbe la tastiera) */
 function renderBg(){if(tab==='o'&&ultimo==='o'&&inForm()){rinviato=true;return}render()}
-{ /* scorrimento a destra/sinistra: sottomenu successivo/precedente (solo gesti chiaramente orizzontali, mai dentro la barra, i campi o contenuti che scorrono di lato; non da «Ordina», dove ci sono campi da compilare) */
+{ /* scorrimento a destra/sinistra: sottomenu successivo/precedente (solo gesti chiaramente orizzontali, mai dentro la barra, i campi o contenuti che scorrono di lato; da «Ordina», dove c'è un modulo, serve un gesto più deciso) */
   let tx=0,ty=0,tt=0,ok=false;
   const lato=el=>{for(let n=el;n&&n!==app;n=n.parentElement){if(n.scrollWidth>n.clientWidth+4&&/(auto|scroll)/.test(getComputedStyle(n).overflowX))return true}return false};
   app.addEventListener('touchstart',e=>{if(e.touches.length!==1){ok=false;return}const t=e.touches[0];tx=t.clientX;ty=t.clientY;tt=Date.now();ok=!e.target.closest('.dtabs,input,select,textarea,canvas')&&!lato(e.target)},{passive:true});
   app.addEventListener('touchend',e=>{
-    if(!ok||!me||tab==='o')return;ok=false;
-    const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty;
-    if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.6||Date.now()-tt>800)return;
+    if(!ok||!me)return;ok=false;
+    const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty,soglia=tab==='o'?130:60;       /* da «Ordina» serve un gesto più deciso: c'è un modulo da compilare */
+    if(Math.abs(dx)<soglia||Math.abs(dx)<Math.abs(dy)*(tab==='o'?2.2:1.6)||Date.now()-tt>800)return;
     const ids=modi().map(x=>x[0]),n=ids.indexOf(tab)+(dx<0?1:-1);
     if(n<0||n>=ids.length)return;tab=ids[n];mioMsg='';nuovoForm=true;render();window.scrollTo(0,0)},{passive:true})}
 app.addEventListener('focusout',()=>{if(rinviato)setTimeout(()=>{if(rinviato&&!inForm()){rinviato=false;render()}},350)});

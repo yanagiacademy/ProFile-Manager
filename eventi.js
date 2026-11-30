@@ -439,19 +439,24 @@ function openChiudi(ev){
 /* ---------- scheda di dettaglio ---------- */
 function openDetail(id){
   if(!items.find(x=>x.id===id))return;
-  const o=document.createElement('div');o.className='ov';
-  o.innerHTML='<div class="card dlg big dl" role="dialog" aria-modal="true" aria-label="Scheda evento"></div>';
-  const close=()=>{(detail&&detail.un||[]).forEach(f=>f());o.remove();detail=null;upMsg='';document.removeEventListener('keydown',kd)};
+  /* la scheda evento è una PAGINA come in Ordini: copre la pagina sotto la barra in alto, i sottomenu sono in alto, scorrimento a destra/sinistra tra un sottomenu e l'altro; «indietro» del telefono torna all'elenco */
+  const o=document.createElement('div');o.className='ov pg';
+  { const tb=document.querySelector('.top');o.style.top=(tb?tb.offsetHeight:0)+'px' }
+  o.innerHTML='<div class="card dlg big dl" role="region" aria-label="Scheda evento"></div>';
+  const fine=()=>{(detail&&detail.un||[]).forEach(f=>f());o.remove();detail=null;upMsg='';document.removeEventListener('keydown',kd);removeEventListener('popstate',pp)};
+  const pp=()=>{if(detail&&detail.o===o)fine()};
+  const close=()=>{if(history.state&&history.state.pfmEv===id)history.back();else fine()};   /* con «indietro» scatta popstate e la pagina si chiude */
   const kd=e=>{if(e.key==='Escape')close()};
   document.addEventListener('keydown',kd);
-  o.addEventListener('click',e=>{if(e.target===o)close()});
+  addEventListener('popstate',pp);
+  try{history.pushState({pfmEv:id},'',location.href)}catch(x){}
   o.firstElementChild.addEventListener('click',async e=>{
     const b=e.target.closest('[data-a]');if(!b||!detail)return;
     const ev=items.find(x=>x.id===detail.id);if(!ev)return;
     const a=b.dataset.a,i=b.dataset.i,s=b.dataset.s;
     try{
       if(a==='x')close();
-      else if(a==='tab'){detail.tab=b.dataset.t;paintDetail();const cd=detail.o.firstElementChild;if(cd)cd.scrollTop=0}
+      else if(a==='tab'){detail.tab=b.dataset.t;paintDetail();detail.o.scrollTop=0}
       else if(a==='pay')openPay();
       else if(a==='doc'){const d=docOf(ev);if(d)openFile(d)}
       else if(a==='si'||a==='no'){if(!chiusa(ev))await patchIsc(ev,{partecipa:a})}
@@ -555,7 +560,7 @@ function openDetail(id){
       if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.6||Date.now()-tt>800)return;
       const ids=detail.tabIds||[],n=ids.indexOf(detail.tab||'info')+(dx<0?1:-1);
       if(n<0||n>=ids.length)return;
-      detail.tab=ids[n];paintDetail();card.scrollTop=0},{passive:true})}
+      detail.tab=ids[n];paintDetail();o.scrollTop=0},{passive:true})}
   o.querySelector('[data-a="x"]').focus()}
 
 /* senza risposta = account con accesso a Eventi (anche «Solo dati utente», che vedono gli eventi per tutti) che non hanno ancora risposto (solo l'admin può leggere l'elenco account) */
@@ -662,7 +667,7 @@ function paintDetail(){
       <div class="sep">Interni (${intYes.length})</div>${intYes.length?intYes.map(r=>`<div class="ir"><div class="l1"><b>${esc(r.nome||'—')}</b></div><div class="l2">${cI(r)}</div></div>`).join(''):'<div class="mu">Nessun altro atleta interno ha confermato.</div>'}
       ${ev.esterni?`<div class="sep">Esterni · singoli (${exAll.length})</div>${exAll.length?exAll.map(({p,r})=>`<div class="ir"><div class="l1"><span><b>${esc(nomeP(p))}</b> <span class="mu">· ${esc(ruoloTxt(p.ruolo))} · ${esc(r.assoc||'')}</span></span><span class="chip ${exConf(r)?'ok':'warn'}">${exConf(r)?'Confermato':'In attesa'}</span></div></div>`).join(''):'<div class="mu">Nessuna iscrizione di esterni.</div>'}
       <div class="sep">Esterni · per associazione (${exAs.length})</div>${exAs.length?exAs.map(r=>{const pp=pers(r),na=pp.filter(p=>p.ruolo!=='tecnico').length,nt=pp.length-na;return `<div class="ir"><div class="l1"><b>${esc(r.assoc||'—')}</b><span class="chip ${exConf(r)?'ok':'warn'}">${exConf(r)?'Confermata':'In attesa'}</span></div><div class="l2"><span class="chip">${na} atleti</span><span class="chip">${nt} tecnici</span></div></div>`}).join(''):'<div class="mu">Nessuna associazione iscritta.</div>'}`:''}`}
-  c.innerHTML=`<h2 style="margin:0">${esc(ev.nome)}</h2>
+  c.innerHTML=`<div style="display:flex;gap:10px;align-items:center"><button class="btn ghost sm" data-a="x" aria-label="Torna agli eventi">← Eventi</button><h2 style="margin:0;flex:1;min-width:0;overflow-wrap:anywhere">${esc(ev.nome)}</h2></div>
     <div class="chips" style="justify-content:flex-start;max-width:none;margin-top:6px"><span class="chip">${esc(catL(ev))}</span>${past?'<span class="chip">Concluso</span>':''}${ev.chiuso?`<span class="chip bad">Chiuso${ev.chiusoMotivo?': '+esc(ev.chiusoMotivo):''}</span>`:''}</div>
     ${tabsHtml}${corpo}
     <div class="dact">${adm?`<button class="btn ghost" data-a="del">Elimina</button><button class="btn ghost" data-a="edit">Modifica</button>${past?'':ev.chiuso?'<button class="btn ghost" data-a="apri">Riapri iscrizioni</button>':'<button class="btn ghost" data-a="chiudi">Chiudi iscrizioni</button>'}`:''}<button class="btn" data-a="x">Chiudi</button></div>`;

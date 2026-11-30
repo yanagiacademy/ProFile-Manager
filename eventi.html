@@ -42,6 +42,11 @@ legend{padding:0 6px;font-weight:700;font-size:.9rem;color:var(--ac)}
 .dl dt{color:var(--mu)}
 .dl dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .dlg.big{max-width:600px}
+/* scheda evento come pagina (stile Ordini): sotto la barra in alto, sottomenu fissi in alto */
+.ov.pg{display:block;overflow-y:auto;overscroll-behavior:contain;padding:0;background:var(--bg);z-index:4}
+.ov.pg .dlg{max-width:680px;width:100%;max-height:none;min-height:100%;margin:0 auto;border:0;border-radius:0;box-shadow:none;background:var(--bg);overflow:visible;display:flex;flex-direction:column;padding:var(--pd) 14px}
+.ov.pg .dl .dact{margin-top:auto}
+.ov.pg .dtabs{position:sticky;top:0;z-index:3;background:var(--bg);margin:10px -14px 8px;padding:8px 14px 8px;border-bottom:1px solid var(--ln)}
 .sel{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
 .sel .btn{flex:1 1 140px}
 .ir{border-bottom:1px solid var(--ln);padding:8px 0;font-size:.92rem}

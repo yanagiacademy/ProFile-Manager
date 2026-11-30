@@ -52,6 +52,14 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - CORREZIONE (stesso giorno): fsx.js blocca lato app ogni modifica che tocca conservaFinoTs di un file protetto (errProt → «Operazione non riuscita»), prima ancora delle regole. Aggiunta l'eccezione dei 30 giorni: se la modifica toglie archiviatoIl, conservaFino e conservaFinoTs e il file è stato archiviato da meno di 30 giorni, passa. Senza questa correzione il ripristino in «Da conservare» falliva sempre.
 - File: conservazione.js (ripristinaDoc, puoRipristinare, FINESTRA), archivio-pagina.js, firestore.rules, fsx.js. NON provato nel browser; le regole non sono state provate con l'emulatore (la Console le controlla alla pubblicazione).
 
+## NOVITÀ (29/11) – EVENTI: LA SCHEDA EVENTO È UNA PAGINA COME ORDINI
+- Aprendo un evento non compare più una finestra: si apre una PAGINA sotto la barra in alto (la barra con ☰ e pallino resta visibile), con «← Eventi» e il titolo, i SOTTOMENU IN ALTO (Info evento, Coupon, La mia partecipazione, Iscrizione interni/esterni, Totale iscritti, Check-in) fissi mentre si scorre, poi il contenuto e in fondo i pulsanti (Elimina, Modifica, Chiudi iscrizioni, Chiudi).
+- Lo SCORRIMENTO a destra/sinistra tra un sottomenu e l'altro resta com'era (solo gesti chiaramente orizzontali, mai dentro la barra, i campi o contenuti che scorrono di lato) e la pagina torna in cima a ogni cambio.
+- Il tasto «indietro» del telefono (o il gesto indietro) chiude la scheda e torna all'elenco degli eventi (si aggiunge una voce alla cronologia all'apertura; «← Eventi», «Chiudi» ed Esc fanno lo stesso).
+- Le finestre che si aprono DA una scheda evento (coupon, check-in QR, bonifici, modifica…) restano finestre, sopra la pagina.
+- ORDINI: lo scorrimento tra i sottomenu c'era già; ora vale anche da «Ordina», con un gesto più deciso (almeno 130 px e nettamente orizzontale, mai partendo da un campo), perché lì c'è un modulo da compilare: lasciando «Ordina» la bozza non compilata si perde, come toccando un altro sottomenu.
+- File: eventi.js, eventi.html, ordini.js. NON provato nel browser.
+
 ## NOVITÀ (29/11) – MENU A PANINO NELLA BARRA IN ALTO
 - In tutte le pagine con barra in alto (Home, Chat, Mail e tutte le sezioni; 33 pagine) i pulsanti stanno in un menu ☰ in alto a sinistra: ← Suite, Chat, Sincronizza, Account, Esci, Notifiche, Aggiorna, Esci dalla chat. Anche il nome utente sta nel menu. Restano in barra: il logo (Home), il campo di ricerca, il titolo (Chat) e il pallino di sincronizzazione.
 - Modulo menu-panino.js (nuovo): trasforma ogni .top; le pagine ridisegnano la barra a ogni aggiornamento, quindi un MutationObserver la rifà e il menu resta aperto se lo era. I pulsanti si spostano con i loro gestori già collegati (nessuna pagina è stata riscritta). Si chiude con tocco fuori, dopo una scelta o con Esc. Nel menu le icone della Home mostrano sempre l'etichetta.
