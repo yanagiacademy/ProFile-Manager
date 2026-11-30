@@ -57,7 +57,7 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - Lo SCORRIMENTO a destra/sinistra tra un sottomenu e l'altro resta com'era (solo gesti chiaramente orizzontali, mai dentro la barra, i campi o contenuti che scorrono di lato) e la pagina torna in cima a ogni cambio.
 - Il tasto «indietro» del telefono (o il gesto indietro) chiude la scheda e torna all'elenco degli eventi (si aggiunge una voce alla cronologia all'apertura; «← Eventi», «Chiudi» ed Esc fanno lo stesso).
 - Le finestre che si aprono DA una scheda evento (coupon, check-in QR, bonifici, modifica…) restano finestre, sopra la pagina.
-- ORDINI: lo scorrimento tra i sottomenu c'era già; ora vale anche da «Ordina», con un gesto più deciso (almeno 130 px e nettamente orizzontale, mai partendo da un campo), perché lì c'è un modulo da compilare: lasciando «Ordina» la bozza non compilata si perde, come toccando un altro sottomenu.
+- ORDINI (corretto): lo scorrimento tra i sottomenu era ascoltato solo su #app, alto quanto il contenuto, quindi sullo spazio vuoto sotto non partiva. Ora l'ascolto è su tutta la pagina (esclusi barra in alto, menu, finestre aperte, barra dei sottomenu, campi e contenuti che scorrono di lato), come nelle schede evento. Vale anche da «Ordina», con un gesto più deciso (almeno 130 px e nettamente orizzontale, mai partendo da un campo), perché lì c'è un modulo da compilare: lasciando «Ordina» la bozza non compilata si perde, come toccando un altro sottomenu.
 - File: eventi.js, eventi.html, ordini.js. NON provato nel browser.
 
 ## NOVITÀ (29/11) – MENU A PANINO NELLA BARRA IN ALTO

@@ -309,9 +309,10 @@ const inForm=()=>{const a=document.activeElement;return !!(a&&app.contains(a)&&/
 function renderBg(){if(tab==='o'&&ultimo==='o'&&inForm()){rinviato=true;return}render()}
 { /* scorrimento a destra/sinistra: sottomenu successivo/precedente (solo gesti chiaramente orizzontali, mai dentro la barra, i campi o contenuti che scorrono di lato; da «Ordina», dove c'è un modulo, serve un gesto più deciso) */
   let tx=0,ty=0,tt=0,ok=false;
-  const lato=el=>{for(let n=el;n&&n!==app;n=n.parentElement){if(n.scrollWidth>n.clientWidth+4&&/(auto|scroll)/.test(getComputedStyle(n).overflowX))return true}return false};
-  app.addEventListener('touchstart',e=>{if(e.touches.length!==1){ok=false;return}const t=e.touches[0];tx=t.clientX;ty=t.clientY;tt=Date.now();ok=!e.target.closest('.dtabs,input,select,textarea,canvas')&&!lato(e.target)},{passive:true});
-  app.addEventListener('touchend',e=>{
+  const lato=el=>{for(let n=el;n&&n!==document.body&&n!==document.documentElement;n=n.parentElement){if(n.scrollWidth>n.clientWidth+4&&/(auto|scroll)/.test(getComputedStyle(n).overflowX))return true}return false};
+  /* l'ascolto è sull'intera pagina (non solo su #app, alto quanto il contenuto): si può scorrere anche dallo spazio vuoto sotto; non dalla barra in alto, dal menu, dalle finestre aperte, dalla barra dei sottomenu e dai campi */
+  document.addEventListener('touchstart',e=>{if(e.touches.length!==1){ok=false;return}const t=e.touches[0];tx=t.clientX;ty=t.clientY;tt=Date.now();ok=!e.target.closest('.dtabs,.top,.ov,#memo,input,select,textarea,canvas')&&!lato(e.target)},{passive:true});
+  document.addEventListener('touchend',e=>{
     if(!ok||!me)return;ok=false;
     const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty,soglia=tab==='o'?130:60;       /* da «Ordina» serve un gesto più deciso: c'è un modulo da compilare */
     if(Math.abs(dx)<soglia||Math.abs(dx)<Math.abs(dy)*(tab==='o'?2.2:1.6)||Date.now()-tt>800)return;
