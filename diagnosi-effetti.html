@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Diagnosi effetti tema</title>
+<style>body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:16px;background:#f4f6fa;color:#162033}
+h1{font-size:19px;margin:0 0 10px}.r{background:#fff;border-radius:10px;padding:10px 12px;margin:8px 0;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.ok{color:#1b7a43;font-weight:700}.no{color:#b3202a;font-weight:700}button{font:inherit;font-weight:700;padding:11px 14px;margin:4px 4px 4px 0;border:0;border-radius:10px;background:#b3202a;color:#fff}
+small{color:#51627a}</style></head><body>
+<h1>Diagnosi effetti del tema</h1>
+<div id="out"></div>
+<div class="r"><button id="b1">Avvia neve + luci + Babbo (prova)</button><button id="b2">Babbo Natale adesso</button><button id="b3">Ferma</button><br><small>I pulsanti provano gli effetti senza usare il tema salvato: se funzionano, il motore è a posto e il problema è solo nel tema installato.</small></div>
+<script src="tema.js"></script>
+<script>
+(function(){
+  var out=document.getElementById('out');
+  function riga(ok,t,extra){var d=document.createElement('div');d.className='r';d.innerHTML='<span class="'+(ok?'ok':'no')+'">'+(ok?'✓ ':'✗ ')+'</span>'+t+(extra?'<br><small>'+extra+'</small>':'');out.appendChild(d)}
+  var rm=false;try{rm=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+  riga(!rm,'Animazioni ridotte sul dispositivo: '+(rm?'ATTIVE (gli effetti restano fermi)':'no'));
+  riga(typeof window.PFM_TEMA==='object','tema.js caricato');
+  var sal=null;try{sal=JSON.parse(localStorage.getItem('pfm_tema')||'null')}catch(e){}
+  var t=sal&&sal.t;
+  riga(!!t,'Tema salvato su questo telefono: '+(t?('«'+t.nome+'»'):'nessuno'),'Se è nessuno, apri prima una pagina della suite (es. Home) da loggato e poi torna qui.');
+  riga(!!(t&&t.effetti&&t.effetti.length),'Il tema salvato contiene gli effetti: '+(t&&t.effetti?t.effetti.join(', '):'NO'),'Se NO: il tema salvato è la vecchia copia. Reinstalla tema-natale-magico.json dalla pagina Tema.');
+  fetch('tema.js',{cache:'no-store'}).then(function(r){return r.text()}).then(function(s){
+    riga(s.indexOf('tema-effetti.js')>=0,'tema.js pubblicato è la versione nuova','Se ✗, il tema.js online è ancora quello vecchio.')}).catch(function(){riga(false,'tema.js non raggiungibile')});
+  fetch('tema-effetti.js',{cache:'no-store'}).then(function(r){
+    riga(r.ok,'tema-effetti.js raggiungibile (stato '+r.status+')','Se ✗: il file non è nella stessa cartella di index.html.');return r.ok?r.text():''}).then(function(s){
+    if(s)riga(s.indexOf('PFM_FX')>=0,'tema-effetti.js ha il contenuto giusto ('+s.length+' caratteri)')}).catch(function(){riga(false,'tema-effetti.js non raggiungibile')});
+  riga('serviceWorker' in navigator,'Service worker supportato');
+  function carica(cb){if(window.PFM_FX)return cb();var s=document.createElement('script');s.src='tema-effetti.js';s.onload=cb;s.onerror=function(){alert('tema-effetti.js non si carica: controlla la cartella')};document.head.appendChild(s)}
+  document.getElementById('b1').onclick=function(){carica(function(){PFM_FX.avvia(['neve','luci','babbo-natale']);setTimeout(function(){PFM_FX.babbo()},1500)})};
+  document.getElementById('b2').onclick=function(){carica(function(){if(PFM_FX.babbo)PFM_FX.babbo()})};
+  document.getElementById('b3').onclick=function(){if(window.PFM_FX)PFM_FX.ferma()};
+})();
+</script></body></html>
