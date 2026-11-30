@@ -1,0 +1,36 @@
+{
+  "formato": "pfm-tema-1",
+  "nome": "Natale magico",
+  "autore": "Yanagi Academy",
+  "descrizione": "Neve che cade sullo sfondo, neve depositata sulle schede, luci di Natale e Babbo Natale che atterra su una scheda a caso, lascia un dono e riparte. Segue il modo chiaro o scuro.",
+  "modo": "auto",
+  "font": "Nunito",
+  "raggio": 16,
+  "chiaro": {
+    "bg": "#DCE8F4",
+    "sf": "#FFFFFF",
+    "tx": "#162033",
+    "mu": "#51627A",
+    "ac": "#B3202A",
+    "ac2": "#2E8B57",
+    "ln": "#C5D6E8",
+    "er": "#B3261E"
+  },
+  "scuro": {
+    "bg": "#0A1428",
+    "sf": "#14223F",
+    "tx": "#EAF1FB",
+    "mu": "#9FB2CF",
+    "ac": "#FF6B73",
+    "ac2": "#F0C95A",
+    "ln": "#273A5F",
+    "er": "#FF8A80"
+  },
+  "logoSfondo": "#B3202A",
+  "effetti": [
+    "neve",
+    "luci",
+    "babbo-natale"
+  ],
+  "css": "/* Natale magico: neve sulle schede, sfondo invernale. Neve che cade, luci e Babbo Natale sono negli «effetti» (tema-effetti.js). */body{background-image:radial-gradient(ellipse 120% 60% at 50% 0,rgba(255,255,255,.65),rgba(255,255,255,0) 70%);background-attachment:fixed}@media (prefers-color-scheme:dark){:root:not([data-theme=\"light\"]) body{background-image:radial-gradient(ellipse 120% 60% at 50% 0,rgba(110,150,255,.18),rgba(110,150,255,0) 70%)}}:root[data-theme=\"dark\"] body{background-image:radial-gradient(ellipse 120% 60% at 50% 0,rgba(110,150,255,.18),rgba(110,150,255,0) 70%)}:root[data-theme=\"light\"] body{background-image:radial-gradient(ellipse 120% 60% at 50% 0,rgba(255,255,255,.65),rgba(255,255,255,0) 70%)}.card,.tile,.acc,.dlg{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc2NCcgaGVpZ2h0PScxOCcgdmlld0JveD0nMCAwIDY0IDE4Jz48cGF0aCBkPSdNMCAwSDY0VjZRNjAgMTUgNTMgMTBRNDkgMTYgNDIgOVEzNyAxNCAzMiA3UTI3IDE1IDIwIDlRMTUgMTQgMTAgOFE1IDEyIDAgNlonIGZpbGw9JyNlNmYwZmInIHN0cm9rZT0nIzg2YThkMicgc3Ryb2tlLXdpZHRoPScxJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJy8+PHBhdGggZD0nTTAgMEg2NFYzSDBaJyBmaWxsPScjZmZmJy8+PC9zdmc+),url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc1OCcgaGVpZ2h0PScyNCcgdmlld0JveD0nMCAwIDU4IDI0Jz48cGF0aCBkPSdNMCAwSDU4UTU2IDkgNTAgMTBRNDggMTkgNDAgMTdRMzYgMjMgMjkgMThRMjIgMjMgMTcgMTZROSAxOCA4IDEwUTIgOSAwIDBaJyBmaWxsPScjZTZmMGZiJyBzdHJva2U9JyM4NmE4ZDInIHN0cm9rZS13aWR0aD0nMScgc3Ryb2tlLWxpbmVqb2luPSdyb3VuZCcvPjxwYXRoIGQ9J00wIDBINThRNTcgNCA1NSA1SDNRMSA0IDAgMFonIGZpbGw9JyNmZmYnLz48L3N2Zz4=);background-repeat:repeat-x,no-repeat;background-position:0 0,14px 0;background-size:64px 18px,58px 24px;background-origin:border-box}.tile:nth-child(even),.card:nth-of-type(even){background-position:0 0,right 16px top 0}.dlg{background-image:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc2NCcgaGVpZ2h0PScxOCcgdmlld0JveD0nMCAwIDY0IDE4Jz48cGF0aCBkPSdNMCAwSDY0VjZRNjAgMTUgNTMgMTBRNDkgMTYgNDIgOVEzNyAxNCAzMiA3UTI3IDE1IDIwIDlRMTUgMTQgMTAgOFE1IDEyIDAgNlonIGZpbGw9JyNlNmYwZmInIHN0cm9rZT0nIzg2YThkMicgc3Ryb2tlLXdpZHRoPScxJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJy8+PHBhdGggZD0nTTAgMEg2NFYzSDBaJyBmaWxsPScjZmZmJy8+PC9zdmc+);background-repeat:repeat-x;background-position:0 0;background-size:64px 18px}.card,.tile,.acc,.dlg{padding-top:calc(var(--pd,14px) + 8px);box-shadow:0 3px 12px rgba(20,32,51,.10)}.tile{border-left-width:3px}.tile:nth-child(3n+1){border-left-color:var(--ac)}.tile:nth-child(3n+2){border-left-color:var(--ac2)}.tile:hover{border-color:var(--ac);transform:translateY(-2px);transition:transform .15s,border-color .15s}.btn{border-radius:999px;font-weight:700;padding-left:16px;padding-right:16px}.btn:hover{filter:brightness(1.08)}.btn.ghost{background:transparent;color:var(--ac);border:1.5px solid var(--ac)}.btn.ghost:hover{background:var(--ac);color:#fff}input[type=text]:focus,input[type=password]:focus,input[type=search]:focus,select:focus,textarea:focus{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px rgba(179,32,42,.2)}h1,h2{color:var(--ac);letter-spacing:-.01em}th{color:var(--mu);font-weight:700}::selection{background:var(--ac2);color:#fff}.clock{border-top:2px solid var(--ac2);border-left:2px solid var(--ac2)}.clock::before{content:\"🎄 \"}*{scrollbar-width:thin;scrollbar-color:var(--ac2) transparent}@media print{body{background-image:none}.card,.tile,.acc,.dlg{background-image:none}}"
+}

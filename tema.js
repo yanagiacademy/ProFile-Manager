@@ -3,6 +3,7 @@
      così si applica anche alla schermata di accesso. Scrittura solo admin (regole).
    - Si applica subito dalla copia in localStorage (nessun lampeggio) e si ricontrolla su Firestore (REST, 1 lettura, al massimo ogni 10 minuti).
    - Formato file: vedi esempio() qui sotto o il pulsante «Scarica modello» nella pagina Tema.
+   - Facoltativo «effetti»: ["neve","luci","babbo-natale"] attiva le animazioni di tema-effetti.js (il tema sceglie solo i nomi, non porta codice).
    Sicurezza: il file è validato; colori solo #hex/rgb()/hsl(); il CSS extra non può contenere @import, url() esterni, script. */
 (function(){
   var CH='pfm_tema',CK='pfm_tema_ck',ID_ST='pfm-tema-stile',ID_FN='pfm-tema-font',FORMATO='pfm-tema-1';
@@ -14,6 +15,7 @@
   var RE_COL=/^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([0-9 ,.%\/-]+\))$/i;
   var RE_LOGO=/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+\/=]+$/;
   var MAX_LOGO=280000,MAX_CSS=20000,MAX_TOT=700000;
+  var EFFETTI=['neve','luci','babbo-natale'];/* lista chiusa: il codice degli effetti sta in tema-effetti.js, il tema sceglie solo i nomi */
   var forzato=false,logoOsserv=null,corrente=null;
 
   function valida(t){
@@ -39,7 +41,10 @@
     if(t.logoSfondo!=null){if(typeof t.logoSfondo!=='string'||!RE_COL.test(t.logoSfondo.trim()))err.push('«logoSfondo»: colore non valido.');else o.logoSfondo=t.logoSfondo.trim()}
     if(t.css!=null){
       var e=erroreCss(t.css);if(e)err.push('«css»: '+e);else o.css=t.css}
-    if(!err.length&&!o.chiaro&&!o.scuro&&!o.font&&o.raggio==null&&!o.logo&&!o.css&&!o.modo)err.push('Il tema non cambia nulla: indica almeno colori, font, raggio, logo o css.');
+    if(t.effetti!=null){
+      if(!Array.isArray(t.effetti)||t.effetti.length>EFFETTI.length||t.effetti.some(function(x){return EFFETTI.indexOf(x)<0}))err.push('«effetti»: elenco di nomi ammessi tra '+EFFETTI.join(', ')+'.');
+      else{var u=[];t.effetti.forEach(function(x){if(u.indexOf(x)<0)u.push(x)});if(u.length)o.effetti=u}}
+    if(!err.length&&!o.chiaro&&!o.scuro&&!o.font&&o.raggio==null&&!o.logo&&!o.css&&!o.modo&&!o.effetti)err.push('Il tema non cambia nulla: indica almeno colori, font, raggio, logo, css o effetti.');
     if(!err.length&&JSON.stringify(o).length>MAX_TOT)err.push('Il tema è troppo grande (massimo circa 700 KB).');
     return err.length?{ok:false,errori:err}:{ok:true,tema:o,errori:[]}}
   function erroreCss(s){
@@ -68,6 +73,7 @@
     var a=document.getElementById(ID_ST);if(a)a.remove();
     var f=document.getElementById(ID_FN);if(f)f.remove();
     if(logoOsserv){logoOsserv.disconnect();logoOsserv=null}
+    if(window.PFM_FX)window.PFM_FX.ferma();
     document.querySelectorAll('img[data-pfm-logo]').forEach(function(i){i.src=i.getAttribute('data-pfm-logo');i.removeAttribute('data-pfm-logo')});
     if(forzato){document.documentElement.removeAttribute('data-theme');forzato=false}
     corrente=null}
@@ -82,9 +88,19 @@
     var st=document.createElement('style');st.id=ID_ST;st.textContent=costruisciCss(t);(document.head||document.documentElement).appendChild(st);
     if(t.font){var l=document.createElement('link');l.id=ID_FN;l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+encodeURIComponent(t.font).replace(/%20/g,'+')+':wght@400;500;700&display=swap';(document.head||document.documentElement).appendChild(l)}
     if(t.modo&&t.modo!=='auto'){document.documentElement.setAttribute('data-theme',t.modo==='scuro'?'dark':'light');forzato=true}
+    if(t.effetti&&t.effetti.length)caricaFx();
     if(t.logo){
       var avvia=function(){logoIn(document,t.logo);logoOsserv=new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){if(n.nodeType===1)logoIn(n,t.logo)})})});logoOsserv.observe(document.documentElement,{childList:true,subtree:true})};
       if(document.body)avvia();else document.addEventListener('DOMContentLoaded',avvia)}}
+
+  /* Effetti animati (neve, luci, Babbo Natale): tema-effetti.js si carica solo se il tema attivo li chiede. */
+  function caricaFx(){
+    var avvia=function(){if(corrente&&corrente.effetti&&window.PFM_FX)window.PFM_FX.avvia(corrente.effetti)};
+    if(window.PFM_FX){avvia();return}
+    var s=document.getElementById('pfm-tema-fx');
+    if(s){s.addEventListener('load',avvia);return}
+    s=document.createElement('script');s.id='pfm-tema-fx';s.src='tema-effetti.js';s.async=true;s.onload=avvia;
+    (document.head||document.documentElement).appendChild(s)}
 
   function dalCache(){try{var c=JSON.parse(localStorage.getItem(CH)||'null');return c&&c.t?c:null}catch(e){return null}}
   function salvaCache(t,at){try{if(t)localStorage.setItem(CH,JSON.stringify({t:t,at:at||0}));else localStorage.removeItem(CH)}catch(e){}}

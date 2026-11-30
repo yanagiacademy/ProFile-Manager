@@ -55,7 +55,7 @@ function renderRaccolta(){
   const sa=sigAtt();
   el.innerHTML=`<div class="mu" style="margin-bottom:6px">${raccolta.length} ${raccolta.length===1?'tema salvato':'temi salvati'}. «Attiva» lo applica a tutta la suite.</div>`+
    raccolta.map(r=>{const t=r.tema,on=r.f===sa;
-    return `<div class="rc${on?' on':''}" data-id="${esc(r.id)}"><div class="rc-t"><span class="mn">${mini(t)}</span><div style="min-width:0"><b>${esc(t.nome)}</b>${on?' <span class="badge">Attivo</span>':''}<div class="mu">${[t.autore,t.modo&&t.modo!=='auto'?'sempre '+t.modo:'',t.font||'',r.ts?'salvato il '+new Date(r.ts).toLocaleDateString('it-IT'):''].filter(Boolean).map(esc).join(' · ')}</div>${t.descrizione?`<div class="mu">${esc(t.descrizione)}</div>`:''}</div></div>
+    return `<div class="rc${on?' on':''}" data-id="${esc(r.id)}"><div class="rc-t"><span class="mn">${mini(t)}</span><div style="min-width:0"><b>${esc(t.nome)}</b>${on?' <span class="badge">Attivo</span>':''}<div class="mu">${[t.autore,t.modo&&t.modo!=='auto'?'sempre '+t.modo:'',t.font||'',t.effetti&&t.effetti.length?'effetti: '+t.effetti.join(', '):'',r.ts?'salvato il '+new Date(r.ts).toLocaleDateString('it-IT'):''].filter(Boolean).map(esc).join(' · ')}</div>${t.descrizione?`<div class="mu">${esc(t.descrizione)}</div>`:''}</div></div>
      <div class="dact"><button class="btn sm" data-az="att"${on?' disabled':''}>${on?'In uso':'Attiva'}</button><button class="btn ghost sm" data-az="prova">Prova qui</button><button class="btn ghost sm" data-az="scarica">Scarica</button><button class="btn ghost sm" data-az="del">Elimina</button></div></div>`}).join('')+
    '<p class="err" id="erR" role="alert"></p>'}
 function azioneRaccolta(e){
@@ -91,6 +91,7 @@ function costruisci(){
       <b>modo</b>: <code>"auto"</code> (segue il dispositivo), <code>"chiaro"</code> o <code>"scuro"</code> (forzato).<br>
       <b>font</b>: nome di un font di Google Fonts (es. <code>"Noto Serif JP"</code>). <b>raggio</b>: angoli da 0 a 24 px.<br>
       <b>logo</b>: immagine PNG/JPEG/WebP/SVG come data URL base64 (max ~200 KB); <b>logoSfondo</b>: colore dietro il logo.<br>
+      <b>effetti</b>: animazioni pronte, a scelta tra <code>"neve"</code> (neve che cade), <code>"luci"</code> (luci di Natale in alto) e <code>"babbo-natale"</code> (Babbo Natale che atterra su una scheda, lascia un dono e riparte), es. <code>["neve","luci"]</code>. Si spengono da sole se il dispositivo ha «riduci animazioni».<br>
       <b>css</b>: regole CSS aggiuntive. Non sono ammessi <code>@import</code> né indirizzi esterni in <code>url()</code> (solo dati incorporati).</div></details></div></div>`;
   $('#out').onclick=()=>signOut(auth).then(()=>location.href='index.html');
   $('#mod').onclick=()=>scarica('tema-modello.json',T.esempio());
