@@ -47,6 +47,8 @@ export function avvia(C){
     if(m==='CESTINO'||m==='NOPUB')return 'Cestino non pronto: l’admin deve aprire la Home una volta, poi riprova.';
     const t=tgErrText(x);return 'Operazione non riuscita: '+t};
   const elenco=()=>items.filter(i=>i.kind===C.kind||(!i.kind&&i[C.campi[0].k]));
+  /* categorie: quelle fisse + quelle aggiunte scrivendo «Altro → specifica» (le voci già salvate); «Altro» resta sempre in fondo */
+  const catOpts=(opts,k,altro)=>{if(!altro)return opts;const cu=[...new Set(elenco().map(i=>String(i[k]||'').trim()).filter(v=>v&&!opts.includes(v)))].sort((a,b)=>a.localeCompare(b,'it'));return [...opts.filter(o=>o!==altro),...cu,altro]};
 
   function modal(title,body,{ok='Salva',cancel='Annulla',onSave,extra=''}={}){
     const o=document.createElement('div');o.className='ov';o.style.zIndex=30;
@@ -77,6 +79,8 @@ export function avvia(C){
     const sr=(r={})=>`<div class="sr"><input class="sn" type="number" min="1" inputmode="numeric" placeholder="Pezzi" aria-label="Pezzi" value="${esc(r.n??'')}"><input class="sd" type="date" aria-label="Data di scadenza" value="${esc(r.d||'')}"><button type="button" class="btn ghost sm" data-srm aria-label="Togli la riga">✕</button></div>`;
     const body=C.campi.map(f=>{const v=ex[f.k]??(f.def??''),id='f_'+f.k,lab=`<label for="${id}">${esc(f.label)}${f.req?'':' (facoltativo)'}</label>`;
       if(f.t==='scad')return `<label>${esc(f.label)} (facoltativo)</label>${f.hint?`<div class="hint">${esc(f.hint)}</div>`:''}<div id="${id}">${(Array.isArray(v)?v:[]).map(r=>sr(r)).join('')}</div><button type="button" class="btn ghost sm" data-sadd="${id}">+ Aggiungi scadenza</button>`;
+      if(f.t==='select'&&f.altro){const op=catOpts(f.opts,f.k,f.altro),mostra=v===f.altro;
+        return lab+`<select id="${id}">${op.map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select><div id="${id}_altro_w" style="display:${mostra?'block':'none'}"><label for="${id}_altro">Specifica cosa${it&&it[f.k]===f.altro?' (facoltativo)':''}</label><input id="${id}_altro" type="text" maxlength="60" placeholder="${esc(f.altroPh||'Es. Corde, Bilance…')}"><div class="hint">Diventa una nuova categoria, disponibile anche per i prossimi articoli.</div></div>`}
       if(f.t==='select')return lab+`<select id="${id}">${f.opts.map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
       if(f.t==='textarea')return lab+`<textarea id="${id}" maxlength="1500" placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
       return lab+`<input id="${id}" type="${f.t==='number'?'number':f.t==='date'?'date':'text'}"${f.t==='number'?' min="0" inputmode="numeric"':' maxlength="150"'} placeholder="${esc(f.ph||'')}" value="${esc(v)}">`}).join('');
@@ -86,11 +90,15 @@ export function avvia(C){
       for(const f of C.campi){
         if(f.t==='scad'){const rs=[];for(const r of o.querySelectorAll('#f_'+f.k+' .sr')){const n=r.querySelector('.sn').value.trim(),d=r.querySelector('.sd').value.trim();if(!n&&!d)continue;if(!d){er.textContent=f.label+': indica la data oppure togli la riga.';return false}rs.push({n:Math.max(1,Math.round(Number(n)||1)),d})}rs.sort((a,b)=>a.d.localeCompare(b.d));D[f.k]=rs;continue}
         let v=o.querySelector('#f_'+f.k).value.trim();if(f.t==='number')v=v===''?'':Math.max(0,Math.round(Number(v)));
+        if(f.altro&&v===f.altro){const t=o.querySelector('#f_'+f.k+'_altro').value.trim().replace(/\s+/g,' ');
+          if(t){v=catOpts(f.opts,f.k,f.altro).find(x=>x.toLowerCase()===t.toLowerCase())||t}
+          else if(!(it&&it[f.k]===f.altro)){er.textContent='Scrivi cosa è, oppure scegli una categoria della lista.';return false}}
         if(f.req&&v===''){er.textContent='Compila: '+f.label+'.';return false}D[f.k]=v}
       const e=C.valida&&C.valida(D);if(e){er.textContent=e;return false}
       D.title=C.titolo1(D);D.note=C.sotto?C.sotto(D):'';D.fb=true;
       if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),D);else await setDoc(doc(db,'sections',SEC,'items',nid),{...D,by:me.id,at:serverTimestamp()});
       logEvento(it?'modifica':'crea',SEC,it?it.id:'',C.nome,(it?'Modificato «':'Aggiunto «')+D.title+'»')}});
+    o.addEventListener('change',e=>{const t=e.target;if(!t.id||!t.id.startsWith('f_'))return;const w=o.querySelector('#'+t.id+'_altro_w');if(w){w.style.display=t.value===(C.campi.find(f=>'f_'+f.k===t.id)||{}).altro?'block':'none';if(w.style.display==='block')o.querySelector('#'+t.id+'_altro').focus()}});
     o.addEventListener('click',e=>{const a=e.target.closest('[data-sadd]');if(a){const c=o.querySelector('#'+a.dataset.sadd);c.insertAdjacentHTML('beforeend',sr());c.lastElementChild.querySelector('.sn').focus();return}const x=e.target.closest('[data-srm]');if(x)x.closest('.sr').remove()});
     const f0=o.querySelector('input,select,textarea');if(f0)f0.focus()}
 
@@ -100,6 +108,7 @@ export function avvia(C){
     if(errLet){el.innerHTML=`<p class="err" role="alert">${esc(errLet)}</p>`;return}
     if(!letto){el.innerHTML='<div class="mu">Caricamento…</div>';return}
     const tutti=elenco();let l=tutti;
+    if(C.filtro){const ch=$('#ch');if(ch){if(flt&&!catOpts(C.filtro.opts,C.filtro.k,C.filtro.altro).includes(flt))flt='';ch.innerHTML=chipsIn()}}
     if(C.filtro&&flt)l=l.filter(i=>i[C.filtro.k]===flt);
     if(q.trim()){const t=q.trim().toLowerCase();l=l.filter(i=>haystack(i).includes(t))}
     const riep=$('#riep');if(riep)riep.innerHTML=C.riepilogo?C.riepilogo(tutti):'';
@@ -108,7 +117,8 @@ export function avvia(C){
     l=[...l].sort(C.ordina);
     el.innerHTML=l.length?`<div class="lst">${l.map(i=>{const r=C.riga(i);return `<div class="rw"><button class="cr" data-id="${esc(i.id)}"><b>${esc(r.t)}</b>${r.s?`<span class="mu">${esc(r.s)}</span>`:''}<span>${(r.b||[]).join('')}</span></button>${C.qty&&puoModif()?`<span class="qb"><button data-q="1" data-id="${esc(i.id)}" aria-label="Aumenta quantità">+</button><button data-q="-1" data-id="${esc(i.id)}" aria-label="Diminuisci quantità">−</button></span>`:''}</div>`}).join('')}</div>`:vuoto}
 
-  function chips(){return C.filtro?`<div class="ch" id="ch">${['',...C.filtro.opts].map(o=>`<button class="btn sm ${flt===o?'':'ghost'}" data-f="${esc(o)}" aria-pressed="${flt===o}">${esc(o||'Tutte')}</button>`).join('')}</div>`:''}
+  const chipsIn=()=>['',...catOpts(C.filtro.opts,C.filtro.k,C.filtro.altro)].map(o=>`<button class="btn sm ${flt===o?'':'ghost'}" data-f="${esc(o)}" aria-pressed="${flt===o}">${esc(o||'Tutte')}</button>`).join('');
+  function chips(){return C.filtro?`<div class="ch" id="ch">${chipsIn()}</div>`:''}
 
   function costruisci(){
     shell=true;
@@ -118,7 +128,7 @@ export function avvia(C){
     <div class="sm2"><input id="qs" type="search" autocomplete="off" placeholder="Cerca…" aria-label="Cerca in ${esc(C.nome)}"></div>${chips()}<div id="lista"></div>${puoModif()?`<div class="dact"><button class="btn" id="nc">${esc(C.nuovo)}</button></div>`:''}</div></div>`;
     $('#out').onclick=()=>signOut(auth);
     $('#qs').oninput=e=>{q=e.target.value;paint()};
-    const ch=$('#ch');if(ch)ch.onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;flt=b.dataset.f;ch.outerHTML=chips();$('#ch').onclick=ch.onclick;paint()};
+    const ch=$('#ch');if(ch)ch.onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;flt=b.dataset.f;ch.innerHTML=chipsIn();paint()};
     $('#lista').addEventListener('click',e=>{
       const qb=e.target.closest('[data-q]');
       if(qb&&puoModif()){const it=items.find(x=>x.id===qb.dataset.id);if(it){
