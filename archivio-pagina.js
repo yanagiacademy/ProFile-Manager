@@ -38,7 +38,7 @@ function modal(title,body,btns=[]){
   o.innerHTML=`<div class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${body}<p class="err" id="mer" role="alert"></p><div class="dact"></div></div>`;
   const act=o.querySelector('.dact');
   btns.forEach(b=>{const e=document.createElement('button');e.className='btn '+(b.cls||'');e.textContent=b.label;
-    e.onclick=async()=>{const r=b.fn?await b.fn(o):undefined;if(r!==false)o.remove()};act.append(e)});
+    e.onclick=async()=>{if(e.disabled)return;e.disabled=true;let r;try{r=b.fn?await b.fn(o):undefined}finally{e.disabled=false}if(r!==false)o.remove()};act.append(e)});
   o.addEventListener('click',e=>{if(e.target===o)o.remove()});
   o.addEventListener('keydown',e=>{if(e.key==='Escape')o.remove()});
   document.body.append(o);const f=o.querySelector('input,textarea,select');if(f)f.focus();return o}

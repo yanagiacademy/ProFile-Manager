@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,setDoc,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,setDoc,serverTimestamp,erroreTesto} from "./fsx.js";
 import {doc as rdoc,collection as rcollection,getDoc as rgetDoc,getDocs as rgetDocs,onSnapshot as ronSnap} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {showPreview,saveBlob,guessMime} from "./file-tools.js";
 import {TEC_EDIT,apriDati,apriCarica,mieRichieste,richiesteHtml,annullaRichiesta,valTxt} from "./richieste.js";
@@ -287,7 +287,7 @@ async function mioClick(e,rep){
       const f=mioFiles[b.dataset.f];if(!f)return;
       if(a==='mioDl')saveBlob(await mioBlob(f),f.title);
       else showPreview({title:f.title,mime:f.mime,load:()=>mioBlob(f),errText:()=>'Impossibile aprire il file.'})}
-  }catch(x){console.error(x);alert('Operazione non riuscita. Controlla la connessione e riprova.')}}
+  }catch(x){console.error(x);alert(erroreTesto(x))}}
 function mioView(){
   app.innerHTML=`<div class="top"><a class="btn ghost sm" href="index.html" style="text-decoration:none">← Suite</a><span class="who">${esc(me.name||me.email||'')}</span><button class="btn ghost sm" id="out">Esci</button></div>
   <div class="wrap"><div class="hd"><span class="lgbox"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><div><h2 style="margin:0">Tecnici</h2><span class="badge">La mia area</span></div></div>${mioCards()}</div>`;

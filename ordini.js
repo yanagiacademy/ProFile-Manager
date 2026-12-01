@@ -9,7 +9,7 @@
        {atleta, nome, cognome, righe[], nota, stato:'inviato'|'ricevuto'|'evaso', by, at}. L'atleta lo legge e, finché è «inviato», lo annulla. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDoc,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDoc,serverTimestamp,erroreTesto} from "./fsx.js";
 import {doc as rdoc,collection as rcol,getDoc as rgetDoc,getDocs as rgetDocs,query as rquery,where as rwhere,addDoc as raddDoc,updateDoc as rupdate,deleteDoc as rdelete,onSnapshot as ronSnap,serverTimestamp as rts} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 
@@ -55,7 +55,7 @@ function modal(ttl,body,okLabel,onOk){
   window.addEventListener('keydown',kd,true);o.addEventListener('click',e=>{if(e.target===o)close()});
   o.querySelector('[data-x]').onclick=close;
   o.querySelector('[data-ok]').onclick=async()=>{const b=o.querySelector('[data-ok]');b.disabled=true;er.textContent='';
-    try{if(await onOk(o,er)!==false)close()}catch(x){console.error(x);er.textContent='Operazione non riuscita. Controlla la connessione e riprova.'}b.disabled=false};
+    try{if(await onOk(o,er)!==false)close()}catch(x){console.error(x);er.textContent=erroreTesto(x)}b.disabled=false};
   document.body.append(o);return o}
 
 /* ---------- prodotti ---------- */

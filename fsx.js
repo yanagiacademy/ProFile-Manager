@@ -416,9 +416,25 @@ async function nelCestino(ref,r){
   await write(tgRef(DB,'cestino','items',newId()),'set',{sec:ref.S,id:ref.id,titolo:titoloDi(st,ref.id),kind:st.kind||'',dati:st,
     tg:st.tg||0,chunks:st.chunks||0,fbc:!!st.fb,da:u.uid,daNome:u.nome,il:{$ts:now},lotto:lotto.id},true);lotto.t=Date.now()}
 
+/* Testo d'errore comune a tutte le pagine: dice la causa vera invece di «controlla la connessione» per qualsiasi errore. */
+export function erroreTesto(x,prefisso){
+  const m=String((x&&x.message)||x||''),c=x&&x.code,p=prefisso||'Operazione non riuscita';
+  if(c==='permission-denied'||m==='PROTETTO')return p+': non hai il permesso di scrittura su questa sezione (o l’admin deve ripubblicare le regole di Firestore).';
+  if(c==='not-found'||m==='NOT_FOUND')return p+': l’elemento non esiste più (forse è stato eliminato da un altro dispositivo).';
+  if(m==='CESTINO'||m==='NOPUB')return p+': il Cestino non è pronto, l’admin deve aprire la Home una volta.';
+  return p+': '+tgErrText(x)}
+/* Anti-doppioni: se lo stesso contenuto viene aggiunto di nuovo mentre il primo invio è ancora in corso (doppio tocco) o dopo un invio finito in errore
+   (il messaggio può essere arrivato su Telegram anche se l'app ha dato errore), si riusa lo stesso id: il registro lo sovrascrive invece di crearne un secondo. */
+const addInCorso=new Map();
+const impronta=(sec,data)=>{try{return sec+'|'+JSON.stringify(data,(k,v)=>k==='at'?undefined:v)}catch(e){return ''}};
 export async function addDoc(col,data){
   if(!col||!col.__tg)return SDK.addDoc(col,toSdk(data));
-  const ref=tgRef(col.db,col.S,col.coll,newId());await write(ref,'set',ser(data));
+  const key=impronta(col.S,data),prev=key&&addInCorso.get(key),now=Date.now();
+  const id=prev&&now-prev.t<10*60*1000?prev.id:newId();
+  if(key)addInCorso.set(key,{id,t:now});
+  const ref=tgRef(col.db,col.S,col.coll,id);
+  try{await write(ref,'set',ser(data))}catch(e){throw e}
+  if(key)addInCorso.delete(key);
   if(loggabile(ref))logEvento('crea',ref.S,ref.id,titoloDi(data,ref.id));
   return {id:ref.id}}
 export async function setDoc(ref,data,opts){

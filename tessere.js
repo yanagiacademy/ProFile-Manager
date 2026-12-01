@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,serverTimestamp,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {memoBar} from "./promemoria.js";
 import {archivio,limiteMB} from "./archivio.js";
@@ -58,7 +58,7 @@ function modal(ttl,body,{ok='Salva',cancel='Annulla',onSave}={}){
   o.querySelector('[data-x]').onclick=close;
   if(onSave)o.querySelector('[data-ok]').onclick=async()=>{
     const b=o.querySelector('[data-ok]');b.disabled=true;er.textContent='';
-    try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent='Salvataggio non riuscito. Riprova.'}
+    try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent=erroreTesto(x,'Salvataggio non riuscito')}
     b.disabled=false};
   document.body.append(o);return o}
 
@@ -253,7 +253,7 @@ function openDetail(id){
         if(!confirm('Eliminare la tessera e il certificato di '+nameOf(r)+'? '+(ft||fc?'I file caricati non vengono cancellati: vanno in Archivio, da conservare 10 anni.':'Non ci sono file caricati da archiviare: i dati scritti vengono eliminati.')+(r.tec?' Il tecnico resta in elenco.':' L’atleta resta in elenco.')))return;
         await archFile(ft,r,'tessera','scheda eliminata');await archFile(fc,r,'certificato','scheda eliminata');
         await deleteDoc(doc(db,'sections',SEC,'items',r.id));close()}
-    }catch(x){console.error(x);alert('Operazione non riuscita. Controlla la connessione e i permessi.')}});
+    }catch(x){console.error(x);alert(erroreTesto(x))}});
   detail={id,o};document.body.append(o);paintDetail();o.querySelector('[data-a="x"]').focus()}
 async function download(f){
   try{const b=await arch.getBlob(f,()=>{});saveBlob(b,f.title)}catch(e){console.error(e);alert('Impossibile scaricare il file: '+arch.errText(e))}}

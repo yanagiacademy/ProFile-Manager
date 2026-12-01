@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,serverTimestamp,syncNow} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,serverTimestamp,syncNow,erroreTesto} from "./fsx.js";
 import {hasSession} from "./telegram.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {archivio,limiteMB} from "./archivio.js";
@@ -372,7 +372,7 @@ async function onPropAdmin(e){
     if(b.dataset.pp==='ok'){b.disabled=true;await accettaProp(p)}
     else if(b.dataset.pp==='mod')revisiona(p);
     else if(b.dataset.pp==='no'){const m=prompt('Motivo del rifiuto (facoltativo, lo leggerà il tecnico):','');if(m===null)return;await chiudiProposta(p,'rifiutata',m.trim());note('Proposta rifiutata: il tecnico è stato avvisato.')}}
-  catch(x){console.error(x);alert('Operazione non riuscita. Controlla la connessione e i permessi'+(x&&x.code==='permission-denied'?' (l’admin deve pubblicare le regole di Firestore aggiornate)':'')+'.')}}
+  catch(x){console.error(x);alert(erroreTesto(x))}}
 function editPlan(it){
   setPlan(true);planEd=it.id;$('#psv').textContent='Salva modifiche';$('#pcx').hidden=false;$('#per').textContent='';
   $('#pdt').value=it.date||today();$('#pdy').value=dayOf($('#pdt').value);$('#pms').value=it.master||'';$('#ptp').value=it.type||'';

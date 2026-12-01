@@ -12,7 +12,7 @@
    Le regole Firestore (firestore.rules) fanno leggere all'atleta soltanto i documenti con ricAtl uguale a una sua scheda. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,deleteDoc} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,deleteDoc,erroreTesto} from "./fsx.js";
 import {isCartella,indiceLettera,numeroSuccessivo} from "./ricevute-cartelle.js";
 import {doc as rdoc,collection as rcol,getDoc as rgetDoc,getDocs as rgetDocs,query as rquery,where as rwhere} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
@@ -71,7 +71,7 @@ function modal(ttl,body,{ok='Salva',cancel='Annulla',onSave}={}){
   o.querySelector('[data-x]').onclick=close;
   if(onSave)o.querySelector('[data-ok]').onclick=async()=>{
     const b=o.querySelector('[data-ok]');b.disabled=true;er.textContent='';
-    try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent='Salvataggio non riuscito. Controlla la connessione e riprova.'}
+    try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent=erroreTesto(x,'Salvataggio non riuscito')}
     b.disabled=false};
   document.body.append(o);return o}
 

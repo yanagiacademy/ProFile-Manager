@@ -5,7 +5,7 @@
    Permessi come le altre sezioni: Gestione account → Corsi (Lettura per gli atleti, Scrittura per chi può modificare). Regole Firestore: quelle generiche di sections/{sec}/items. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,getDocs,serverTimestamp,logEvento} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,getDocs,serverTimestamp,logEvento,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 
 const $=s=>document.querySelector(s),app=$('#app');
@@ -20,7 +20,7 @@ const CAMPI=[['perChi','Per chi','Età e livello'],['quando','Quando','Giorni e 
 let auth,db,col,me=null,items=[],atl=[],unsubs=[],shell=false,letto=false,errLet='';
 const puoVedere=()=>!!me&&(me.admin||['r','w'].includes((me.perms||{})[SEC]));
 const puoModif=()=>!!me&&(me.admin||(me.perms||{})[SEC]==='w');
-const msgErr=e=>String((e&&e.message)||e||'').indexOf('NO_SESSION')>=0?'Telegram non è collegato: apri la Chat e accedi, poi riprova.':'Operazione non riuscita. Controlla la connessione e l’accesso a Telegram (Chat), poi riprova.';
+const msgErr=e=>erroreTesto(e,'Operazione non riuscita');
 const nomeAt=a=>[a.cognome,a.nome].filter(Boolean).join(' ')||a.title||'Atleta';
 const iscritti=nome=>atl.filter(a=>Array.isArray(a.corsi)&&a.corsi.includes(nome));
 /* dopo aver rinominato un corso: stesse schede atleta e stesse regole di gruppo del Calendario col nome nuovo */
@@ -41,7 +41,7 @@ function modal(title,body,{ok='Salva',cancel='Annulla',onSave,extra=''}={}){
   window.addEventListener('keydown',k,true);
   o.addEventListener('click',e=>{if(e.target===o)close()});
   o.querySelector('[data-x]').onclick=close;
-  if(onSave)o.querySelector('[data-ok]').onclick=async()=>{er.textContent='';try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent=msgErr(x)}};
+  if(onSave){const okb=o.querySelector('[data-ok]'),okt=okb.textContent;let busy=false;okb.onclick=async()=>{if(busy)return;busy=true;okb.disabled=true;okb.textContent='Salvataggio…';er.textContent='';try{if(await onSave(o,er)!==false){close();return}}catch(x){console.error(x);er.textContent=msgErr(x)}busy=false;okb.disabled=false;okb.textContent=okt}}
   document.body.append(o);o.close=close;return o}
 
 /* specifiche del corso (si apre toccando il corso nell'elenco) */

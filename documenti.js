@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDocs,Bytes,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDocs,Bytes,serverTimestamp,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {tgConfigured,tgClient,tgEntity,hasSession,tgErrText,tgSendFile,tgTopic} from "./telegram.js";
 import {tgSendCifrato,decifraBlob,CIFRA_ATTIVA} from "./cifra.js";
@@ -95,7 +95,7 @@ function modal(title,body,btns=[]){
   o.innerHTML=`<div class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${body}<p class="err" id="mer" role="alert"></p><div class="dact"></div></div>`;
   const act=o.querySelector('.dact');
   btns.forEach(b=>{const e=document.createElement('button');e.className='btn '+(b.cls||'');e.textContent=b.label;
-    e.onclick=async()=>{const r=b.fn?await b.fn(o):undefined;if(r!==false)o.remove()};act.append(e)});
+    e.onclick=async()=>{if(e.disabled)return;e.disabled=true;let r;try{r=b.fn?await b.fn(o):undefined}finally{e.disabled=false}if(r!==false)o.remove()};act.append(e)});
   o.addEventListener('click',e=>{if(e.target===o)o.remove()});
   o.addEventListener('keydown',e=>{if(e.key==='Escape')o.remove()});
   document.body.append(o);const f=o.querySelector('input,textarea,select');if(f)f.focus();return o}
@@ -220,11 +220,11 @@ function scadModal(it){
   const btns=[cancel];
   if(isD(it.scadenza))btns.push({label:'Rimuovi scadenza',cls:'ghost',fn:async o=>{try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{scadenza:deleteField()})}catch(e){return merr(o,'Operazione non riuscita.')}}});
   btns.push({label:'Salva',fn:async o=>{const d=o.querySelector('#sd').value;if(!isD(d))return merr(o,'Inserisci una data valida.');
-    try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{scadenza:d})}catch(e){return merr(o,'Salvataggio non riuscito.')}}});
+    try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{scadenza:d})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}});
   modal('Scadenza – '+it.title,`<div class="mu">Quando mancano 30 giorni o meno il file compare in “Documenti in scadenza”.</div><label for="sd">Data di scadenza</label><input id="sd" type="date" value="${esc(isD(it.scadenza)?it.scadenza:'')}" style="width:100%;padding:10px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);min-height:44px">`,btns)}
 function noteModal(it){const w=canW();
   modal('Note – '+it.title,`<label for="nt" style="margin-top:0">Note su questo ${it.kind==='folder'?'elemento':'file'}</label><textarea id="nt" ${w?'':'readonly'}>${esc(it.note||'')}</textarea>`,
-    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}]:[{label:'Chiudi'}])}
+    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}]:[{label:'Chiudi'}])}
 function newDir(){
   modal('Nuova cartella','<label for="n" style="margin-top:0">Nome</label><input id="n" type="text">',[cancel,{label:'Crea',fn:async o=>{const n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');
     try{await mkFolder(n,cur)}catch(e){return merr(o,'Creazione non riuscita.')}}}])}
@@ -287,7 +287,7 @@ function editText(it){const w=canW();
     w?[cancel,{label:'Salva',fn:async o=>{let n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');if(!/\.txt$/i.test(n))n+='.txt';
       const text=o.querySelector('#tx').value;
       try{if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),{title:n,text,size:text.length});
-        else await addDoc(col,{title:n,kind:'text',parent:cur,text,size:text.length,mime:'text/plain',note:'',by:uid,at:serverTimestamp(),...fbx()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}]:[{label:'Chiudi'}])}
+        else await addDoc(col,{title:n,kind:'text',parent:cur,text,size:text.length,mime:'text/plain',note:'',by:uid,at:serverTimestamp(),...fbx()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}]:[{label:'Chiudi'}])}
 function renameModal(it){
   modal('Rinomina',`<label for="n" style="margin-top:0">Nuovo nome</label><input id="n" type="text" value="${esc(it.title)}">`,[cancel,{label:'Rinomina',fn:async o=>{const n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');
     try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{title:n})}catch(e){return merr(o,'Operazione non riuscita.')}}}])}

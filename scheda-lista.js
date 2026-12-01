@@ -4,7 +4,8 @@
    Regole Firestore: quelle generiche di sections/{sec}/items. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,serverTimestamp,logEvento} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,deleteDoc,serverTimestamp,logEvento} from "./fsx.js";
+import {tgErrText} from "./telegram.js";
 import {firebaseConfig} from "./firebase-config.js";
 
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -36,10 +37,15 @@ export function avvia(C){
   const box=(t,m)=>`<div class="wrap"><div class="card login"><h1>ProFile Manager</h1><h2 style="margin-top:12px">${esc(t)}</h2><div class="mu">${esc(m)}</div><p style="margin-top:16px"><a href="index.html" class="mu">← Torna alla suite</a></p></div></div>`;
   const tick=()=>{const d=new Date();$('#clock').textContent=d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})};
   tick();setInterval(tick,15000);
+  const qtaPrev={},qtaCoda={};
   let auth,db,col,me=null,items=[],unsubs=[],shell=false,letto=false,errLet='',q='',flt='',stato={};
   const puoVedere=()=>!!me&&(me.admin||['r','w'].includes((me.perms||{})[SEC]));
   const puoModif=()=>!!me&&(me.admin||(me.perms||{})[SEC]==='w');
-  const msgErr=()=>'Operazione non riuscita. Controlla la connessione e riprova.';
+  const msgErr=x=>{const m=String((x&&x.message)||x||''),c=x&&x.code;
+    if(c==='permission-denied'||m==='PROTETTO')return 'Operazione non consentita: non hai il permesso di scrittura su questa scheda (o l’admin deve ripubblicare le regole di Firestore).';
+    if(c==='not-found'||m==='NOT_FOUND')return 'L’elemento non esiste più (forse è stato eliminato da un altro dispositivo).';
+    if(m==='CESTINO'||m==='NOPUB')return 'Cestino non pronto: l’admin deve aprire la Home una volta, poi riprova.';
+    const t=tgErrText(x);return 'Operazione non riuscita: '+t};
   const elenco=()=>items.filter(i=>i.kind===C.kind||(!i.kind&&i[C.campi[0].k]));
 
   function modal(title,body,{ok='Salva',cancel='Annulla',onSave,extra=''}={}){
@@ -50,7 +56,9 @@ export function avvia(C){
     const close=()=>{o.remove();window.removeEventListener('keydown',k,true)};
     window.addEventListener('keydown',k,true);o.addEventListener('click',e=>{if(e.target===o)close()});
     o.querySelector('[data-x]').onclick=close;
-    if(onSave)o.querySelector('[data-ok]').onclick=async()=>{er.textContent='';try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent=msgErr(x)}};
+    if(onSave){const okb=o.querySelector('[data-ok]');let busy=false;okb.onclick=async()=>{if(busy)return;busy=true;okb.disabled=true;okb.textContent='Salvataggio…';er.textContent='';
+      try{if(await onSave(o,er)!==false){close();return}}catch(x){console.error(x);er.textContent=msgErr(x)}
+      busy=false;okb.disabled=false;okb.textContent=ok}}
     document.body.append(o);o.close=close;return o}
 
   function dettaglio(it0){
@@ -72,6 +80,7 @@ export function avvia(C){
       if(f.t==='select')return lab+`<select id="${id}">${f.opts.map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
       if(f.t==='textarea')return lab+`<textarea id="${id}" maxlength="1500" placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
       return lab+`<input id="${id}" type="${f.t==='number'?'number':f.t==='date'?'date':'text'}"${f.t==='number'?' min="0" inputmode="numeric"':' maxlength="150"'} placeholder="${esc(f.ph||'')}" value="${esc(v)}">`}).join('');
+    const nid=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>(b%36).toString(36)).join('');
     const o=modal(it?'Modifica':C.nuovo,body,{onSave:async(o,er)=>{
       const D={kind:C.kind};
       for(const f of C.campi){
@@ -80,7 +89,7 @@ export function avvia(C){
         if(f.req&&v===''){er.textContent='Compila: '+f.label+'.';return false}D[f.k]=v}
       const e=C.valida&&C.valida(D);if(e){er.textContent=e;return false}
       D.title=C.titolo1(D);D.note=C.sotto?C.sotto(D):'';D.fb=true;
-      if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),D);else await addDoc(col,{...D,by:me.id,at:serverTimestamp()});
+      if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),D);else await setDoc(doc(db,'sections',SEC,'items',nid),{...D,by:me.id,at:serverTimestamp()});
       logEvento(it?'modifica':'crea',SEC,it?it.id:'',C.nome,(it?'Modificato «':'Aggiunto «')+D.title+'»')}});
     o.addEventListener('click',e=>{const a=e.target.closest('[data-sadd]');if(a){const c=o.querySelector('#'+a.dataset.sadd);c.insertAdjacentHTML('beforeend',sr());c.lastElementChild.querySelector('.sn').focus();return}const x=e.target.closest('[data-srm]');if(x)x.closest('.sr').remove()});
     const f0=o.querySelector('input,select,textarea');if(f0)f0.focus()}
@@ -112,7 +121,9 @@ export function avvia(C){
     const ch=$('#ch');if(ch)ch.onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;flt=b.dataset.f;ch.outerHTML=chips();$('#ch').onclick=ch.onclick;paint()};
     $('#lista').addEventListener('click',e=>{
       const qb=e.target.closest('[data-q]');
-      if(qb&&puoModif()){const it=items.find(x=>x.id===qb.dataset.id);if(it){const n=Math.max(0,(Number(it.quantita)||0)+Number(qb.dataset.q));updateDoc(doc(db,'sections',SEC,'items',it.id),{quantita:n}).catch(x=>alert(msgErr(x)))}return}
+      if(qb&&puoModif()){const it=items.find(x=>x.id===qb.dataset.id);if(it){
+        const base=qtaPrev[it.id]!==undefined?qtaPrev[it.id]:(Number(it.quantita)||0),n=Math.max(0,base+Number(qb.dataset.q));qtaPrev[it.id]=n;
+        qtaCoda[it.id]=(qtaCoda[it.id]||Promise.resolve()).then(()=>updateDoc(doc(db,'sections',SEC,'items',it.id),{quantita:n})).catch(x=>alert(msgErr(x))).finally(()=>{if(qtaPrev[it.id]===n){delete qtaPrev[it.id];delete qtaCoda[it.id]}})}return}
       if(e.target.closest('[data-pas]')){stato.passati=!stato.passati;paint();return}
       const b=e.target.closest('[data-id]');if(!b)return;const it=items.find(x=>x.id===b.dataset.id);if(it)dettaglio(it)});
     if($('#nc'))$('#nc').onclick=()=>form();

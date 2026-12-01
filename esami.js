@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDocs,Bytes,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDocs,Bytes,serverTimestamp,erroreTesto} from "./fsx.js";
 import {doc as rdoc,collection as rcollection,getDoc as rgetDoc,query as rquery,where as rwhere,onSnapshot as ronSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {tgConfigured,tgClient,tgEntity,hasSession,tgErrText,tgTopic} from "./telegram.js";
@@ -81,7 +81,7 @@ function modal(title,body,btns=[]){
   o.innerHTML=`<div class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${body}<p class="err" id="mer" role="alert"></p><div class="dact"></div></div>`;
   const act=o.querySelector('.dact');
   btns.forEach(b=>{const e=document.createElement('button');e.className='btn '+(b.cls||'');e.textContent=b.label;
-    e.onclick=async()=>{const r=b.fn?await b.fn(o):undefined;if(r!==false)o.remove()};act.append(e)});
+    e.onclick=async()=>{if(e.disabled)return;e.disabled=true;let r;try{r=b.fn?await b.fn(o):undefined}finally{e.disabled=false}if(r!==false)o.remove()};act.append(e)});
   o.addEventListener('click',e=>{if(e.target===o)o.remove()});
   o.addEventListener('keydown',e=>{if(e.key==='Escape')o.remove()});
   document.body.append(o);const f=o.querySelector('input,textarea,select');if(f)f.focus();return o}
@@ -227,7 +227,7 @@ function moreModal(it){
   const c=o.querySelector('.acts');b.forEach(x=>{const e=document.createElement('button');e.className='btn '+(x.cls||'');e.textContent=x.label;e.onclick=()=>{o.remove();x.fn()};c.append(e)})}
 function noteModal(it){const w=canW();
   modal('Note – '+it.title,`<label for="nt" style="margin-top:0">Note</label><textarea id="nt" ${w?'':'readonly'}>${esc(it.note||'')}</textarea>`,
-    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}]:[{label:'Chiudi'}])}
+    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}]:[{label:'Chiudi'}])}
 function renameModal(it){
   modal('Rinomina',`<label for="n" style="margin-top:0">Nuovo nome</label><input id="n" type="text" value="${esc(it.title)}">`,[cancel,{label:'Rinomina',fn:async o=>{const n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');
     try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{title:n})}catch(e){return merr(o,'Operazione non riuscita.')}}}])}
@@ -239,7 +239,7 @@ function linkModal(it){
     [cancel,{label:'Salva',fn:async o=>{const u=safeUrl(o.querySelector('#lu').value);if(!u)return merr(o,'Inserisci un indirizzo valido che inizi con http:// o https://.');
       const t=o.querySelector('#lt').value.trim()||u.replace(/^https?:\/\/(www\.)?/,'').slice(0,80);
       try{if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),{title:t,url:u});
-        else await addDoc(col,{kind:'link',liv:cat,title:t,url:u,note:'',fb:true,by:uid,at:serverTimestamp()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}])}
+        else await addDoc(col,{kind:'link',liv:cat,title:t,url:u,note:'',fb:true,by:uid,at:serverTimestamp()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}])}
 function delModal(it){
   modal('Spostare nel Cestino?',`<div class="mu">Spostare “${esc(it.title)}” nel Cestino? Resta recuperabile per 30 giorni, poi viene eliminato per sempre.</div>`,[cancel,{label:'Sposta nel Cestino',fn:async o=>{
     try{await deleteDoc(doc(db,'sections',SEC,'items',it.id))}

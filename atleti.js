@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,setDoc,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,setDoc,serverTimestamp,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {memoBar} from "./promemoria.js";
 import {isD,fmtD,giorni,addCad,ultimoTest,prossimoTest,testStato,testDaFare,testTesto,scadStato} from "./atleti-scadenze.js";
@@ -394,7 +394,8 @@ function modal(title,body,{ok='Salva',onSave,onDel}={}){
   window.addEventListener('keydown',k,true);
   o.addEventListener('click',e=>{if(e.target===o)close()});
   o.querySelector('[data-x]').onclick=close;
-  const run=async fn=>{er.textContent='';try{if(await fn(o,er)!==false)close()}catch(x){console.error(x);er.textContent='Salvataggio non riuscito. Riprova.'}};
+  let busy=false;
+  const run=async fn=>{if(busy)return;busy=true;const bs=o.querySelectorAll('[data-ok],[data-del]');bs.forEach(b=>b.disabled=true);er.textContent='';try{if(await fn(o,er)!==false){close();return}}catch(x){console.error(x);er.textContent=erroreTesto(x,'Salvataggio non riuscito')}busy=false;bs.forEach(b=>b.disabled=false)};
   o.querySelector('[data-ok]').onclick=()=>run(onSave);
   if(onDel)o.querySelector('[data-del]').onclick=()=>{if(confirm('Eliminare questa voce? L’operazione non si può annullare.'))run(onDel)};
   document.body.append(o);return o}

@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDocs,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDocs,serverTimestamp,erroreTesto} from "./fsx.js";
 /* Iscrizioni e bonifici stanno direttamente su Firebase (non passano da Telegram): così funzionano anche per chi non ha Telegram */
 import {collection as fcol,doc as fdoc,onSnapshot as fon,setDoc as fset,updateDoc as fupd,deleteDoc as fdel,getDocs as fget,getDoc as fgetDoc,query,where,arrayUnion,serverTimestamp as fts,Bytes} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
@@ -153,7 +153,7 @@ function modal(title,body,{ok='Salva',cancel='Annulla',onSave}={}){
   window.addEventListener('keydown',k,true);
   o.addEventListener('click',e=>{if(e.target===o)close()});
   o.querySelector('[data-x]').onclick=close;
-  if(onSave)o.querySelector('[data-ok]').onclick=async()=>{er.textContent='';try{if(await onSave(o,er)!==false)close()}catch(x){console.error(x);er.textContent='Salvataggio non riuscito. Riprova.'}};
+  if(onSave){const okb=o.querySelector('[data-ok]'),okt=okb.textContent;let busy=false;okb.onclick=async()=>{if(busy)return;busy=true;okb.disabled=true;okb.textContent='Salvataggio…';er.textContent='';try{if(await onSave(o,er)!==false){close();return}}catch(x){console.error(x);er.textContent=erroreTesto(x,'Salvataggio non riuscito')}busy=false;okb.disabled=false;okb.textContent=okt}}
   document.body.append(o);return o}
 
 /* Modalità di pagamento: le scrive solo l'admin, le leggono tutti (copia anche su Firebase, per chi non ha Telegram) */
@@ -539,7 +539,7 @@ function openDetail(id){
         for(const it of items.filter(x=>x.evento===ev.id)){try{await arch.remove(it)}catch(x){console.error(x)}}
         await deleteDoc(doc(db,'sections',SEC,'items',ev.id));if(editing===ev.id)resetForm(false);close();
         if(!es.vuoto)alert('Evento eliminato.\nArchiviati '+es.archiviati+' file (elenco iscritti e bonifici) in Archivio, tipologia «Eventi».'+(es.notifica.inviate?'\nNotifica inviata a '+es.notifica.inviate+(es.notifica.inviate===1?' account':' account')+' con accesso a Commercialista.':'')+(es.notifica.nota?'\n'+es.notifica.nota:''))}
-    }catch(x){console.error(x);alert('Operazione non riuscita. Controlla la connessione e i permessi'+(x&&x.code==='permission-denied'?' (l’admin deve pubblicare le regole di Firestore aggiornate)':'')+'.')}});
+    }catch(x){console.error(x);alert(erroreTesto(x))}});
   detail={id,o,tab:'info',un:[],exRegs:[],exChk:new Set()};
   { /* admin: iscrizioni esterne e check-in in tempo reale, per i sottomenu «Totale iscritti» e «Check-in evento» */
     const ev0=items.find(x=>x.id===id),q2=c=>query(fcol(db,c),where('evento','==',id)),mine=()=>detail&&detail.o===o;

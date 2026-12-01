@@ -1,6 +1,6 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDocs,serverTimestamp} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,getDocs,serverTimestamp,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {tgClient,tgEntity,tgErrText,tgConfigured,hasSession} from "./telegram.js";
 import {TG_FILES} from "./telegram-config.js";
@@ -42,7 +42,7 @@ function modal(title,body,btns=[]){
   o.innerHTML=`<div class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${body}<p class="err" id="mer" role="alert"></p><div class="dact"></div></div>`;
   const act=o.querySelector('.dact');
   btns.forEach(b=>{const e=document.createElement('button');e.className='btn '+(b.cls||'');e.textContent=b.label;
-    e.onclick=async()=>{const r=b.fn?await b.fn(o):undefined;if(r!==false)o.remove()};act.append(e)});
+    e.onclick=async()=>{if(e.disabled)return;e.disabled=true;let r;try{r=b.fn?await b.fn(o):undefined}finally{e.disabled=false}if(r!==false)o.remove()};act.append(e)});
   o.addEventListener('click',e=>{if(e.target===o)o.remove()});
   o.addEventListener('keydown',e=>{if(e.key==='Escape')o.remove()});
   document.body.append(o);const f=o.querySelector('input,textarea,select');if(f)f.focus();return o}
@@ -91,13 +91,13 @@ async function dlSel(){
 
 function noteModal(it){const w=canW(it);
   modal('Note – '+it.title,`<label for="nt" style="margin-top:0">Note su questo ${it.kind==='folder'?'elemento':'file'}</label><textarea id="nt" ${w?'':'readonly'}>${esc(it.note||'')}</textarea>`,
-    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',S(it),'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}]:[{label:'Chiudi'}])}
+    w?[cancel,{label:'Salva',fn:async o=>{try{await updateDoc(doc(db,'sections',S(it),'items',it.id),{note:o.querySelector('#nt').value.trim()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}]:[{label:'Chiudi'}])}
 function editText(it){const w=canW(it);
   modal(it?it.title:'Nuova nota .txt',`<label for="n" style="margin-top:0">Nome file</label><input id="n" type="text" value="${esc(it?it.title:'note.txt')}" ${it&&!w?'readonly':''}><label for="tx">Testo</label><textarea id="tx" ${w?'':'readonly'}>${esc(it?it.text:'')}</textarea>`,
     w?[cancel,{label:'Salva',fn:async o=>{let n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');if(!/\.txt$/i.test(n))n+='.txt';
       const text=o.querySelector('#tx').value;
       try{if(it)await updateDoc(doc(db,'sections',S(it),'items',it.id),{title:n,text,size:text.length});
-        else await addDoc(col,{title:n,kind:'text',parent:cur,text,size:text.length,mime:'text/plain',note:'',by:uid,at:serverTimestamp()})}catch(e){return merr(o,'Salvataggio non riuscito.')}}}]:[{label:'Chiudi'}])}
+        else await addDoc(col,{title:n,kind:'text',parent:cur,text,size:text.length,mime:'text/plain',note:'',by:uid,at:serverTimestamp()})}catch(e){console.error(e);return merr(o,erroreTesto(e,'Salvataggio non riuscito'))}}}]:[{label:'Chiudi'}])}
 function renameModal(it){
   modal('Rinomina',`<label for="n" style="margin-top:0">Nuovo nome</label><input id="n" type="text" value="${esc(it.title)}">`,[cancel,{label:'Rinomina',fn:async o=>{const n=o.querySelector('#n').value.trim();if(!n)return merr(o,'Inserisci un nome.');
     try{await updateDoc(doc(db,'sections',S(it),'items',it.id),{title:n})}catch(e){return merr(o,'Operazione non riuscita.')}}}])}
