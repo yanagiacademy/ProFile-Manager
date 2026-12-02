@@ -2,7 +2,7 @@
    Ogni voce è un record di "sections/cestino/items" scritto da fsx.js al momento dell'eliminazione. */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,collection,onSnapshot,getDoc,deleteDoc,ripristinaVoce,logEvento} from "./fsx.js";
+import {getFirestore,doc,collection,onSnapshot,getDoc,deleteDoc,ripristinaVoce,logEvento,erroreTesto} from "./fsx.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {eliminaFileDefinitivo} from "./archivio.js";
 import {tgErrText} from "./telegram.js";
@@ -24,8 +24,8 @@ const perm=()=>me?(me.admin?'w':(perms().cestino||'n')):'n';
 const vede=s=>!!me&&(me.admin||['r','w'].includes(perms()[s]));
 const puo=s=>perm()==='w'&&(me.admin||perms()[s]==='w');
 const ms=e=>e.il&&typeof e.il.toMillis==='function'?e.il.toMillis():0;
-const giorniRimasti=e=>GIORNI-Math.floor((Date.now()-ms(e))/DAY);
-const quando=t=>{const g=Math.floor((Date.now()-t)/DAY);return g<=0?'oggi':g===1?'ieri':g+' giorni fa'};
+const giorniRimasti=e=>ms(e)>0?GIORNI-Math.floor((Date.now()-ms(e))/DAY):GIORNI;      /* senza data di eliminazione leggibile non si cancella mai da solo */
+const quando=t=>{if(!t)return 'in data sconosciuta';const g=Math.floor((Date.now()-t)/DAY);return g<=0?'oggi':g===1?'ieri':g+' giorni fa'};
 
 /* piccola finestra con più pulsanti */
 function dialogo(titolo,corpo,bottoni){
@@ -33,7 +33,7 @@ function dialogo(titolo,corpo,bottoni){
   o.innerHTML=`<div class="card dlg" role="dialog" aria-modal="true" aria-label="${esc(titolo)}"><h2>${esc(titolo)}</h2><div class="mu">${corpo}</div><p class="err" role="alert"></p><div class="dact"></div></div>`;
   const act=o.querySelector('.dact');
   bottoni.forEach(b=>{const x=document.createElement('button');x.className='btn'+(b.ghost?' ghost':'');x.textContent=b.label;
-    x.onclick=async()=>{if(!b.fn){o.remove();return}x.disabled=true;try{await b.fn(o);o.remove()}catch(e){x.disabled=false;o.querySelector('.err').textContent=b.errore||'Operazione non riuscita.'}};act.append(x)});
+    x.onclick=async()=>{if(!b.fn){o.remove();return}const tutti=act.querySelectorAll('button');tutti.forEach(y=>y.disabled=true);try{await b.fn(o);o.remove()}catch(e){console.error(e);tutti.forEach(y=>y.disabled=false);o.querySelector('.err').textContent=erroreTesto(e,(b.errore||'Operazione non riuscita').replace(/\.$/,''))}};act.append(x)});
   o.onkeydown=e=>{if(e.key==='Escape')o.remove()};
   document.body.append(o);act.lastChild.focus()}
 
@@ -67,15 +67,15 @@ function render(){
   const v=$('#vuota');if(v)v.disabled=!l.some(e=>puo(e.sec))}
 
 /* ---- ripristino ---- */
-async function esisteParent(e){
+async function esisteParent(e,list){
   const p=e.dati&&e.dati.parent;if(!p)return true;
-  if(entries.some(x=>x.sec===e.sec&&x.id===p))return true;   /* anche la cartella è nel Cestino: si ripristina insieme (se scelto) */
+  if((list||[]).some(x=>x.sec===e.sec&&x.id===p))return true;   /* la cartella si ripristina insieme: va bene. Se è solo nel Cestino e non si ripristina, l'elemento tornerebbe invisibile: va nella radice */
   try{return (await getDoc(doc(db,'sections',e.sec,'items',p))).exists()}catch(x){return true}}
 async function ripristinaLista(list){
   let ok=0,gia=0;
   for(const e of list){
     try{
-      const patch=(await esisteParent(e))?undefined:{parent:''};     /* la cartella d'origine non c'è più: l'elemento torna nella radice */
+      const patch=(await esisteParent(e,list))?undefined:{parent:''};     /* la cartella d'origine non c'è più: l'elemento torna nella radice */
       await ripristinaVoce(e.eid,patch);ok++
     }catch(x){if(x&&x.message==='ESISTE')gia++;else throw x}}
   return {ok,gia}}
