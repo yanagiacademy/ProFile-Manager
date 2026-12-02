@@ -54,6 +54,13 @@ th,td{padding:6px 4px;text-align:left;border-bottom:1px solid var(--ln)}
 .srch{position:relative;margin-top:14px}
 .srch svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--mu);pointer-events:none}
 .srch input[type=search]{padding:10px 14px 10px 44px;min-height:46px;font-size:1rem;border-radius:10px}
+.tlb{position:relative;margin-top:14px;min-height:46px;border:1px solid var(--ln);border-radius:10px;background:var(--bg)}
+.tlb::before{content:"";position:absolute;left:14px;right:14px;top:50%;height:2px;margin-top:-1px;background:var(--ln);border-radius:2px}
+.tlb .t0{position:absolute;left:14px;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#C0392B;pointer-events:none}
+.tlb a.tld{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;display:flex;align-items:center;justify-content:center;text-decoration:none;border-radius:8px}
+.tlb a.tld::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--ac2);border:2px solid var(--sf);box-sizing:content-box}
+.tlb a.tld.es::after{background:var(--ac)}.tlb a.tld.mp::after{width:11px;height:11px;box-shadow:0 0 0 2px var(--ac2)}
+.tlb a.tld:hover::after,.tlb a.tld:focus-visible::after{box-shadow:0 0 0 3px var(--ac)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:10px;margin-top:10px}
 .gt{margin:20px 0 0;font-size:1rem;font-weight:700;color:var(--tx)}
 .alert{margin-top:16px;border:1px solid var(--er);padding:12px 14px}
@@ -115,6 +122,7 @@ import {apriSincronizza} from "./sincronizza.js";
 import {query,where,collection as fcol,onSnapshot as fon} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {filtra} from "./visibilita.js";
 import {prossimo,quando,statoPausa,ymd,ETICHETTE} from "./calendario-core.js";
+import {raccogli,perGiorno} from "./timeline-core.js";
 import {corrisponde,filtroVuoto} from "./gruppi-atleti.js";
 import {assicuraCoppia} from "./cifra.js";
 
@@ -289,7 +297,20 @@ function prossimoHtml(){
   else if(statoPausa(calCfg,ymd(new Date()))==='attiva')t=`Routine in pausa${calCfg.motivo?' · '+esc(calCfg.motivo):''}${calCfg.finoAl?' fino al '+esc(new Date(calCfg.finoAl+'T00:00').toLocaleDateString('it-IT',{day:'numeric',month:'long'})):''}`;
   else t='Nessun allenamento in programma';
   return ADM_NX()?`<a href="calendario.html" style="color:inherit;text-decoration:none">${t}</a>`:t}
-const heroHtml=()=>`<div class="hero"><h1 class="hi">${saluto()}${nome()?', '+esc(nome()):''}</h1><div class="mu nx">${prossimoHtml()}</div><div class="srch">${ic('search')}<input id="q" type="search" placeholder="Cerca in tutte le sezioni" aria-label="Cerca in tutte le sezioni" enterkeyhint="search" autocomplete="off" value="${esc(q)}"></div></div>`;
+/* Barra timeline sopra «Cerca»: una linea da oggi a 30 giorni, un pallino per ogni giorno con eventi (interni: Eventi e tappe; esterni: letti dai siti).
+   Il pallino porta a Calendario timeline sull'evento (o sugli eventi di quel giorno); senza accesso a quella scheda porta all'evento in Eventi. */
+function timelineHtml(){
+  const vTl=perm('Calendario timeline')!=='n',vEv=perm('Eventi')!=='n'||solo('Eventi');
+  if(!vTl&&!vEv)return '';
+  const oggi=ymd(new Date()),tl=vTl?(items['calendario-timeline']||[]):[];
+  const g=perGiorno(raccogli({eventi:eventiHome(),tappe:tl.filter(i=>i.kind==='tappa'||(!i.kind&&i.titolo)),fonti:tl.filter(i=>i.kind==='fonte'),oggi}),oggi,30);
+  const pt=g.map(d=>{
+    const ks=d.eventi.map(e=>e.key),ev=d.eventi,tutti=ev.every(e=>e.origine==='Esterno');
+    const href=vTl?'calendario-timeline.html#e='+ks.map(encodeURIComponent).join(','):(ev.length===1&&ev[0].eventoId?'eventi.html#ev='+encodeURIComponent(ev[0].eventoId):'eventi.html');
+    const lab=new Date(d.data+'T00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'})+': '+ev.map(e=>e.titolo).join(', ');
+    return `<a class="tld${tutti?' es':''}${ev.length>1?' mp':''}" style="left:calc(14px + (100% - 28px) * ${d.off} / 30)" href="${esc(href)}" aria-label="${esc(lab)}" title="${esc(lab)}"></a>`}).join('');
+  return `<div class="tlb" role="group" aria-label="Prossimi 30 giorni: ${g.length?g.length+(g.length===1?' giorno con eventi':' giorni con eventi'):'nessun evento'}"><span class="t0" aria-hidden="true"></span>${pt}</div>`}
+const heroHtml=()=>`<div class="hero"><h1 class="hi">${saluto()}${nome()?', '+esc(nome()):''}</h1><div class="mu nx">${prossimoHtml()}</div>${timelineHtml()}<div class="srch">${ic('search')}<input id="q" type="search" placeholder="Cerca in tutte le sezioni" aria-label="Cerca in tutte le sezioni" enterkeyhint="search" autocomplete="off" value="${esc(q)}"></div></div>`;
 function homeView(){app.innerHTML=topbar()+'<div class="wrap">'+heroHtml()+'<div id="body"></div></div>';bindTop();results()}
 const resHtml=i=>`<button class="res" data-s="${esc(i.sec)}"><span class="ico">${ic(key(i.sec))}</span><span class="rt"><b>${esc(i.title)}</b><span class="mu">${esc(i.sec)}${i.note?' – '+esc(i.note):''}</span></span>${ic('go','go')}</button>`;
 function results(){

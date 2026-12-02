@@ -687,6 +687,14 @@ function csv(ev){
   saveBlob(new Blob([t],{type:'text/csv;charset=utf-8'}),'Iscritti - '+ev.nome.replace(/[\\/:*?"<>|]/g,' ')+'.csv')}
 
 /* ---------- elenco ---------- */
+/* Apertura diretta di un evento da un collegamento (eventi.html#ev=<id>): dalla barra timeline della home e da Calendario timeline */
+let hashAperto='';
+function apriDaHash(){
+  const m=/[#&]ev=([^&]*)/.exec(location.hash||'');if(!m)return;
+  let id;try{id=decodeURIComponent(m[1])}catch(e){return}
+  if(hashAperto===id||!items.some(x=>x.id===id))return;
+  hashAperto=id;openDetail(id)}
+window.addEventListener('hashchange',()=>{hashAperto='';apriDaHash()});
 function renderList(){
   const ls=$('#ls');if(!ls)return;
   const all=evs(),t=q.trim().toLowerCase(),adm=isAdmin();
@@ -706,7 +714,7 @@ function renderList(){
     const dl=e.chiuso?`<span class="chip bad">Chiuso${e.chiusoMotivo?': '+esc(e.chiusoMotivo):''}</span>`:isPast(e)?'':dlChip('Iscrizione',e.scadReg)+(e.hotel?dlChip('Hotel',e.scadHotel):'');
     return `<button class="tr${isPast(e)?' past':''}${e.chiuso?' off':''}${urgente(e)?' alarm':''}" data-id="${esc(e.id)}" aria-label="Apri ${esc(e.nome)}"><div class="inf"><div><b>${esc(e.nome)}</b></div><div class="mu">${esc(catL(e))} · ${esc(fmtD(e.data))}${money(e.quota)?' · '+esc(money(e.quota)):''}</div></div><div class="chips">${st}${dl}${adm&&e.esterni?'<span class="chip">Link esterni</span>':''}${adm&&ristretto(e)?`<span class="chip">Solo ${e.dest.length} atlet${e.dest.length===1?'a':'i'}</span>`:''}${adm?`<span class="chip">${n} iscritt${n===1?'o':'i'}</span>`:''}</div></button>`};
   ls.innerHTML=selA()+tabs+(list.length?(up.map(row).join('')+(pa.length?`<div class="sep">Passati</div>`+pa.map(row).join(''):'')):`<div class="mu" style="padding:8px 0">${all.length?'Nessun risultato.':'Nessun evento in programma.'+(adm?' Crea il primo con “+ Nuovo evento”.':'')}</div>`);
-  paintDetail()}
+  paintDetail();apriDaHash()}
 
 /* elenco degli account, per sapere chi non ha ancora risposto (lo può leggere solo l'admin) */
 async function loadUsers(){

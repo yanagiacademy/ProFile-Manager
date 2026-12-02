@@ -59,6 +59,10 @@ function utente_(t){
 
 function azione_(b,u){
   var a=String(b.a||'');
+  if(a==='url-leggi'){                      /* Timeline: scarica la pagina di un sito esterno (il browser non può: CORS). Solo admin. */
+    if(!u.admin)throw new Error('La lettura dei siti esterni è riservata all’admin.');
+    return urlLeggi_(b);
+  }
   if(a.indexOf('n-')===0){
     if(!u.admin)throw new Error('Le notifiche si gestiscono solo dall’account admin.');
     if(a==='n-invia')return nInvia_(b);
@@ -233,4 +237,15 @@ function iscrNotifica_(b){
     manda_(EMAIL_ASD,(fid?'Bonifico ricevuto: ':'Nuova iscrizione esterna: ')+(r.assoc||'—')+' – '+(ev.nome||'evento'),t,at);
   }catch(err){prop.deleteProperty(k);throw err}
   return {};
+}
+
+/* ---------- Timeline: lettura di una pagina esterna ---------- */
+function urlLeggi_(b){
+  var url=String(b.url||'').trim().replace(/^webcal:/i,'https:');
+  if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error('Indirizzo non valido: deve iniziare con http:// o https://');
+  var host=url.replace(/^https?:\/\//i,'').split(/[\/?#]/)[0].split('@').pop().split(':')[0].toLowerCase();
+  if(host==='localhost'||/^(127|10|0)\./.test(host)||/^192\.168\./.test(host)||/^172\.(1[6-9]|2\d|3[01])\./.test(host)||/^169\.254\./.test(host)||host.indexOf('.')<0)throw new Error('Indirizzo non consentito.');
+  var r=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:true,headers:{'User-Agent':'Mozilla/5.0 (compatible; ProFileManager)','Accept-Language':'it-IT,it;q=0.9'}});
+  var t=r.getContentText()||'';
+  return {status:r.getResponseCode(),ctype:String((r.getHeaders()||{})['Content-Type']||''),len:t.length,text:t.length>500000?t.slice(0,500000):t};
 }
