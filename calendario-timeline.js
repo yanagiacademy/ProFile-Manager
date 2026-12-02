@@ -9,7 +9,7 @@ import {getFirestore,doc,collection,onSnapshot,addDoc,updateDoc,deleteDoc,server
 import {firebaseConfig} from "./firebase-config.js";
 import {esc,fmtD,oggiISO} from "./scheda-lista.js";
 import {TIPI,ORDINI,raccogli,ordina} from "./timeline-core.js";
-import {leggiEventi,chiaveEvento} from "./timeline-fonti.js";
+import {leggiEventi,chiaveEvento,paginaBloccata} from "./timeline-fonti.js";
 
 const SEC='calendario-timeline',$=s=>document.querySelector(s),app=$('#app');
 const CAT=['Gara','Esame','Stage','Allenamento straordinario','Scadenza','Evento','Altro'];
@@ -75,17 +75,28 @@ async function ponte(a,p={}){
   return j}
 
 /* ---------- lettura dei siti esterni ---------- */
+/* unisce gli eventi letti con quelli già salvati: le modifiche a mano (mod) restano, quelli eliminati (esclusi) non tornano */
+function unisci(f,letti,additivo=false){
+  const prec=new Map((f.eventi||[]).map(x=>[x.k,x])),esclusi=new Set(f.esclusi||[]),visti=new Set(),nuovi=[];
+  for(const e of letti){
+    const k=chiaveEvento(e);if(visti.has(k)||esclusi.has(k))continue;visti.add(k);
+    const p=prec.get(k);
+    nuovi.push(p&&p.mod?{...p}:{k,titolo:e.titolo,data:e.data,dataFine:e.dataFine||'',luogo:e.luogo||'',link:e.link||'',incerto:!!e.incerto,eventoId:(p||{}).eventoId||''})}
+  const oggi=oggiISO();
+  /* modificato a mano: resta anche se il sito non lo mostra più; importando a mano una pagina parziale restano anche gli altri non ancora finiti */
+  for(const p of prec.values())if(!visti.has(p.k)&&!esclusi.has(p.k)&&(p.mod||(additivo&&(p.dataFine||p.data)>=oggi)))nuovi.push(p);
+  return nuovi}
 async function aggiornaFonte(f){
   const upd=d=>updateDoc(doc(db,'sections',SEC,'items',f.id),d);
   try{
     const r=await ponte('url-leggi',{url:f.url});
+    if(paginaBloccata(r.text,r.status)){
+      const m='Il sito blocca la lettura automatica (verifica «non sono un robot»). Usa «Importa» per incollare la pagina o caricare il file.';
+      await upd({agg:Date.now(),aggEsito:'bloccata',aggNote:m});return {f,errore:m}}
     if(r.status>=400)throw new Error('Il sito ha risposto con errore '+r.status+'.');
     const {formato,eventi}=leggiEventi(r.text,{url:String(f.url).replace(/^webcal:/i,'https:'),ctype:r.ctype,oggi:oggiISO()});
-    if(!eventi.length){await upd({agg:Date.now(),aggEsito:'vuoto',aggNote:'Nessun evento riconosciuto in questa pagina'+(f.eventi&&f.eventi.length?': tengo quelli già caricati.':'.')});return {f,n:0,vuoto:true}}
-    const prec=new Map((f.eventi||[]).map(x=>[x.k,x])),visti=new Set(),nuovi=[];
-    for(const e of eventi){
-      const k=chiaveEvento(e);if(visti.has(k))continue;visti.add(k);
-      nuovi.push({k,titolo:e.titolo,data:e.data,dataFine:e.dataFine||'',luogo:e.luogo||'',link:e.link||'',incerto:!!e.incerto,eventoId:(prec.get(k)||{}).eventoId||''})}
+    if(!eventi.length){await upd({agg:Date.now(),aggEsito:'vuoto',aggNote:'Nessun evento riconosciuto in questa pagina'+(f.eventi&&f.eventi.length?': tengo quelli già caricati.':'. Se la pagina è un calendario con elenco, prova «Importa».')});return {f,n:0,vuoto:true}}
+    const nuovi=unisci(f,eventi);
     await upd({eventi:nuovi,agg:Date.now(),aggEsito:'ok',aggFormato:formato,aggNote:''});
     return {f,n:nuovi.length}
   }catch(e){
@@ -94,7 +105,7 @@ async function aggiornaFonte(f){
     return {f,errore:e.message||String(e)}}}
 async function aggiornaTutte(soloVecchie=false){
   if(occupato||!me||!me.admin)return;
-  const l=fonti().filter(f=>f.attiva!==false&&urlOk(f.url)&&(!soloVecchie||!f.agg||Date.now()-f.agg>864e5));
+  const l=fonti().filter(f=>f.attiva!==false&&urlOk(f.url)&&(!soloVecchie||(f.aggEsito!=='bloccata'&&(!f.agg||Date.now()-f.agg>864e5))));
   if(!l.length){msg(soloVecchie?'':'Nessuna fonte attiva con un indirizzo valido.',!soloVecchie);return}
   occupato=true;let ok=0,ko=0,tot=0;
   for(let i=0;i<l.length;i++){
@@ -122,6 +133,7 @@ function dettaglioEsterno(e){
   const righe=[['Data',quando(e)],['Tipo',e.tipo],['Fonte',e.sorgente],['Luogo',e.luogo],['Collegamento',e.link]].filter(r=>r[1]).map(r=>`<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('');
   const gia=e.eventoId?evItems.find(z=>z.id===e.eventoId):null;
   const extra=(e.link?`<a class="btn ghost" href="${esc(e.link)}" target="_blank" rel="noopener" style="text-decoration:none">Apri il sito</a>`:'')
+    +(puoModif()&&f?'<button class="btn ghost" data-mod>Modifica</button><button class="btn ghost" data-eli>Elimina</button>':'')
     +(gia?'<button class="btn" data-ap>Apri in Eventi</button>':(puoEventi()&&f?'<button class="btn" data-cr>Crea scheda in Eventi</button>':''));
   const o=modal(e.titolo,`${e.incerto?'<div class="msg">⚠ Letto dal testo della pagina: controlla data e titolo prima di crearne la scheda.</div>':''}<dl class="dl">${righe}</dl>`,{cancel:'Chiudi',extra});
   const cr=o.querySelector('[data-cr]');
@@ -130,7 +142,50 @@ function dettaglioEsterno(e){
     cr.disabled=true;
     try{const id=await creaEvento(e,f);o.close();location.href='eventi.html#ev='+encodeURIComponent(id)}
     catch(x){console.error(x);cr.disabled=false;o.querySelector('[data-er]').textContent='Non sono riuscito a creare la scheda: '+(x&&x.code==='permission-denied'?'non hai il permesso di scrivere in Eventi.':msgErr(x))}};
-  const ap=o.querySelector('[data-ap]');if(ap)ap.onclick=()=>{location.href='eventi.html#ev='+encodeURIComponent(e.eventoId)}}
+  const ap=o.querySelector('[data-ap]');if(ap)ap.onclick=()=>{location.href='eventi.html#ev='+encodeURIComponent(e.eventoId)};
+  const md=o.querySelector('[data-mod]');if(md)md.onclick=()=>{o.close();formEsterno(e,f)};
+  const el=o.querySelector('[data-eli]');
+  if(el)el.onclick=()=>{
+    if(!confirm('Eliminare «'+e.titolo+'» dalla timeline?\nNon tornerà con i prossimi aggiornamenti del sito (puoi ripristinarlo dalla fonte).'))return;
+    el.disabled=true;
+    updateDoc(doc(db,'sections',SEC,'items',f.id),{eventi:(f.eventi||[]).filter(x=>x.k!==e.k),esclusi:[...new Set([...(f.esclusi||[]),e.k])]})
+      .then(()=>{logEvento('elimina',SEC,f.id,'Calendario timeline','Eliminato evento esterno «'+e.titolo+'»');o.close()})
+      .catch(x=>{console.error(x);el.disabled=false;o.querySelector('[data-er]').textContent=msgErr(x)})}}
+
+/* modifica di un evento letto da un sito (es. data sbagliata): resta anche dopo i prossimi aggiornamenti */
+function formEsterno(e,f){
+  const x=(f.eventi||[]).find(z=>z.k===e.k)||e,v=k=>esc(x[k]??'');
+  const o=modal('Modifica evento',`<div class="hint">Letto da «${esc(f.nome||'sito esterno')}». Le tue correzioni non vengono sovrascritte dagli aggiornamenti.</div>
+    <label for="f_titolo">Titolo</label><input id="f_titolo" type="text" maxlength="200" value="${v('titolo')}">
+    <label for="f_data">Data (inizio)</label><input id="f_data" type="date" value="${v('data')}">
+    <label for="f_dataFine">Data di fine (facoltativo)</label><input id="f_dataFine" type="date" value="${v('dataFine')}">
+    <label for="f_tipo">Tipo di evento</label><select id="f_tipo">${TIPI.map(t=>`<option${t===e.tipo?' selected':''}>${esc(t)}</option>`).join('')}</select>
+    <label for="f_luogo">Luogo (facoltativo)</label><input id="f_luogo" type="text" maxlength="200" value="${v('luogo')}">
+    <label for="f_link">Collegamento (facoltativo)</label><input id="f_link" type="text" inputmode="url" maxlength="500" value="${v('link')}">`,
+    {onSave:async(o,er)=>{
+      const g=k=>o.querySelector('#f_'+k).value.trim(),D={titolo:g('titolo'),data:g('data'),dataFine:g('dataFine'),tipo:g('tipo'),luogo:g('luogo'),link:g('link')};
+      if(!D.titolo){er.textContent='Compila: Titolo.';return false}if(!D.data){er.textContent='Compila: Data (inizio).';return false}
+      if(D.dataFine&&D.dataFine<D.data){er.textContent='La data di fine non può essere prima di quella di inizio.';return false}
+      if(D.link&&!/^https?:\/\//i.test(D.link)){er.textContent='Il collegamento deve iniziare con http:// o https://';return false}
+      await updateDoc(doc(db,'sections',SEC,'items',f.id),{eventi:(f.eventi||[]).map(z=>z.k===e.k?{...z,...D,mod:true,incerto:false}:z)});
+      logEvento('modifica',SEC,f.id,'Calendario timeline','Modificato evento esterno «'+D.titolo+'»')}});
+  o.querySelector('input').focus()}
+
+/* importazione a mano: per i siti che bloccano la lettura automatica (verifica anti-robot) o pagine copiate dal browser */
+function importaFonte(f){
+  const o=modal('Importa eventi: '+(f.nome||''),`<div class="hint">Dal telefono: apri la pagina degli eventi, tieni premuto su un testo → «Seleziona tutto» → «Copia», poi incolla qui sotto. Vale anche il codice sorgente o un file salvato (.html, .txt, .ics). Se la pagina mostra un evento alla volta (tasto «Prossimo…»), ripeti per ognuno: gli eventi già importati restano.</div>
+    <label for="f_testo">Testo o codice della pagina</label><textarea id="f_testo" style="min-height:160px" placeholder="Incolla qui…"></textarea>
+    <label for="f_file">Oppure un file</label><input id="f_file" type="file" accept=".html,.htm,.txt,.ics,.csv,text/*">`,
+    {ok:'Importa',onSave:async(o,er)=>{
+      let t=o.querySelector('#f_testo').value;const fl=o.querySelector('#f_file').files[0];
+      if(fl){if(fl.size>3e6){er.textContent='File troppo grande (massimo 3 MB).';return false}t=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result||''));r.onerror=()=>ko(new Error('Lettura del file non riuscita.'));r.readAsText(fl)})}
+      if(!t.trim()){er.textContent='Incolla il testo della pagina o scegli un file.';return false}
+      const {formato,eventi}=leggiEventi(t,{url:String(f.url).replace(/^webcal:/i,'https:'),oggi:oggiISO()});
+      if(!eventi.length){er.textContent='Non ho trovato eventi futuri con una data riconoscibile in questo testo.';return false}
+      const nuovi=unisci(f,eventi,true);
+      await updateDoc(doc(db,'sections',SEC,'items',f.id),{eventi:nuovi,agg:Date.now(),aggEsito:'ok',aggFormato:formato,aggNote:'Importato a mano'});
+      logEvento('modifica',SEC,f.id,'Calendario timeline','Importati eventi in «'+(f.nome||'')+'»: '+nuovi.length);
+      msg('«'+esc(f.nome)+'»: '+nuovi.length+' eventi importati'+(formato==='testo'?' (letti dal testo: controlla date e titoli)':'')+'.')}})}
 
 function formTappa(it){
   const ex=it||{},v=k=>esc(ex[k]??'');
@@ -165,7 +220,7 @@ function formFonte(it){
     <label for="f_tipo">Tipo di evento</label><select id="f_tipo">${TIPO_FONTE.map(c=>`<option${c===(ex.tipo||'Auto')?' selected':''}>${esc(c)}</option>`).join('')}</select>
     <div class="hint">«Auto» = lo deduco dal titolo (gara, stage, seminario…).</div>
     <label for="f_note">Note (facoltativo)</label><textarea id="f_note" maxlength="1500">${v('appunti')}</textarea>
-    <label class="ck" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="f_attiva" type="checkbox" style="width:auto"${ex.attiva===false?'':' checked'}> Fonte attiva (letta negli aggiornamenti)</label>`,
+    <label class="ck" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="f_attiva" type="checkbox" style="width:auto"${ex.attiva===false?'':' checked'}> Fonte attiva (letta negli aggiornamenti)</label>${(ex.esclusi||[]).length?'<div style="margin-top:10px"><button type="button" class="btn ghost sm" data-ripr>Ripristina '+ex.esclusi.length+(ex.esclusi.length===1?' evento eliminato':' eventi eliminati')+'</button></div>':''}`,
     {onSave:async(o,er)=>{
       const g=k=>o.querySelector('#f_'+k).value.trim(),D={kind:'fonte',nome:g('nome'),url:g('url'),tipo:g('tipo'),note:g('note'),attiva:o.querySelector('#f_attiva').checked};
       if(!D.nome){er.textContent='Compila: Nome.';return false}
@@ -175,6 +230,8 @@ function formFonte(it){
       if(it)await updateDoc(doc(db,'sections',SEC,'items',it.id),dati);else await addDoc(col,{...dati,eventi:[],by:me.id,at:serverTimestamp()});
       logEvento(it?'modifica':'crea',SEC,it?it.id:'','Calendario timeline',(it?'Modificata fonte «':'Aggiunta fonte «')+D.nome+'»')}});
   o.querySelector('input').focus();
+  const rp=o.querySelector('[data-ripr]');
+  if(rp)rp.onclick=async()=>{rp.disabled=true;try{await updateDoc(doc(db,'sections',SEC,'items',it.id),{esclusi:[]});rp.textContent='Ripristinati: tornano al prossimo aggiornamento (o con «Importa»).'}catch(x){rp.disabled=false;o.querySelector('[data-er]').textContent=msgErr(x)}};
   if(it&&puoModif()){
     const del=document.createElement('button');del.className='btn ghost';del.textContent='Elimina';
     o.querySelector('.dact').insertBefore(del,o.querySelector('[data-ok]'));
@@ -196,6 +253,7 @@ const lista=()=>{
 function badgeEsito(f){
   if(f.attiva===false)return '<span class="bd">Disattivata</span>';
   if(f.aggEsito==='ok')return '<span class="bd g">OK'+(f.aggFormato==='testo'?' · da testo':'')+'</span>';
+  if(f.aggEsito==='bloccata')return '<span class="bd r">Bloccata dal sito</span> <span class="mu">usa «Importa»</span>';
   if(f.aggEsito==='vuoto')return '<span class="bd w">Nessun evento</span>';
   if(f.aggEsito==='errore')return '<span class="bd r">Errore</span> <span class="mu">'+esc(f.aggNote||'')+'</span>';
   return '<span class="bd">Da leggere</span>'}
@@ -209,7 +267,7 @@ function paint(){
     :`<div class="mu" style="margin-top:8px">${tot.length?'Nessun risultato con questi filtri.':'Nessun evento in programma. Aggiungi una fonte con il suo indirizzo, oppure una tappa a mano.'}</div>`;
   if(fe){
     const F=[...fonti()].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'it'));
-    fe.innerHTML=F.length?`<div class="xlw"><table class="xl" style="min-width:880px"><thead><tr><th class="n">#</th><th>Nome</th><th>Indirizzo (URL)</th><th>Tipo</th><th>Eventi</th><th>Aggiornata</th><th>Esito</th>${me.admin?'<th></th>':''}</tr></thead><tbody>${F.map((f,i)=>`<tr data-f="${esc(f.id)}" tabindex="0"><td class="n">${i+1}</td><td><b>${esc(f.nome)}</b>${f.appunti?`<div class="mu">${esc(f.appunti)}</div>`:''}</td><td><a class="lk" style="white-space:normal" href="${esc(String(f.url).replace(/^webcal:/i,'https:'))}" target="_blank" rel="noopener" data-lk>${esc(f.url)}</a></td><td>${esc(f.tipo||'Auto')}</td><td>${(f.eventi||[]).length}</td><td>${esc(tempoFa(f.agg))}</td><td>${badgeEsito(f)}</td>${me.admin?`<td><button class="btn ghost sm" data-agg="${esc(f.id)}"${occupato?' disabled':''}>Aggiorna</button></td>`:''}</tr>`).join('')}</tbody></table></div>`
+    fe.innerHTML=F.length?`<div class="xlw"><table class="xl" style="min-width:880px"><thead><tr><th class="n">#</th><th>Nome</th><th>Indirizzo (URL)</th><th>Tipo</th><th>Eventi</th><th>Aggiornata</th><th>Esito</th>${puoModif()?'<th></th>':''}</tr></thead><tbody>${F.map((f,i)=>`<tr data-f="${esc(f.id)}" tabindex="0"><td class="n">${i+1}</td><td><b>${esc(f.nome)}</b>${f.appunti?`<div class="mu">${esc(f.appunti)}</div>`:''}</td><td><a class="lk" style="white-space:normal" href="${esc(String(f.url).replace(/^webcal:/i,'https:'))}" target="_blank" rel="noopener" data-lk>${esc(f.url)}</a></td><td>${esc(f.tipo||'Auto')}</td><td>${(f.eventi||[]).length}</td><td>${esc(tempoFa(f.agg))}</td><td>${badgeEsito(f)}</td>${puoModif()?`<td style="white-space:nowrap">${me.admin?`<button class="btn ghost sm" data-agg="${esc(f.id)}"${occupato?' disabled':''}>Aggiorna</button> `:''}<button class="btn ghost sm" data-imp="${esc(f.id)}">Importa</button></td>`:''}</tr>`).join('')}</tbody></table></div>`
       :`<div class="mu" style="margin-top:8px">Nessuna fonte. ${puoModif()?'Premi «Nuova fonte» per aggiungere il nome e l’indirizzo di un sito.':''}</div>`}
   if(hl.length&&hlFatto!==hl.join(',')){const r=el.querySelector('tr.hl');if(r){hlFatto=hl.join(',');setTimeout(()=>r.scrollIntoView({block:'center',behavior:'smooth'}),60)}}}
 
@@ -243,6 +301,7 @@ function costruisci(){
   $('#elenco').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-k]'))e.target.click()});
   $('#fonti').addEventListener('click',e=>{
     if(e.target.closest('[data-lk]'))return;
+    const im=e.target.closest('[data-imp]');if(im){const f=fonti().find(x=>x.id===im.dataset.imp);if(f)importaFonte(f);return}
     const b=e.target.closest('[data-agg]');
     if(b){const f=fonti().find(x=>x.id===b.dataset.agg);if(f&&!occupato){occupato=true;paint();msg('Leggo «'+esc(f.nome)+'»…');aggiornaFonte(f).then(r=>{occupato=false;msg(r.errore?'Non riesco a leggere «'+esc(f.nome)+'»: '+esc(r.errore):r.vuoto?'Nessun evento riconosciuto in «'+esc(f.nome)+'».':'«'+esc(f.nome)+'»: '+r.n+' eventi.',!!r.errore);paint()})}return}
     const r=e.target.closest('tr[data-f]');if(!r)return;const f=fonti().find(x=>x.id===r.dataset.f);if(!f)return;
