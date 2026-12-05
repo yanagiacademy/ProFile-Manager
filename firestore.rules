@@ -40,7 +40,9 @@ service cloud.firestore {
       allow read: if id == 'tema' || (hasAccount() && (id != 'promemoria' || isAdmin() || memoAll() in ['r', 'w']));
       allow write: if isAdmin() || (id == 'promemoria' && hasAccount() && memoAll() == 'w')
         /* app/sync = «ho salvato qualcosa»: chi ha l'app aperta sincronizza subito. Solo ts e by. */
-        || (id == 'sync' && hasAccount() && request.resource.data.keys().hasOnly(['ts', 'by']));
+        || (id == 'sync' && hasAccount() && request.resource.data.keys().hasOnly(['ts', 'by']))
+        /* app/preparatore = importo predefinito e istruzioni di pagamento della scheda del Preparatore atletico */
+        || (id == 'preparatore' && hasAccount() && level('preparatore-atletico') == 'w' && request.resource.data.keys().hasOnly(['importo', 'istruzioni']));
     }
     match /sections/{sec}/meta/{id} {
       allow read: if hasAccount() && (id == 'promemoria'
@@ -349,6 +351,39 @@ service cloud.firestore {
     match /ricevuteAtleti/{id} {
       allow read: if isAdmin() || (hasAccount() && level('ricevute') in ['r', 'w']);
       allow write: if isAdmin() || (hasAccount() && level('atleti') == 'w');
+    }
+
+    /* Preparatore atletico: l'atleta (collegato alla sua email) richiede una scheda allegando la ricevuta del pagamento; chi ha la scrittura sulla sezione verifica,
+       accetta o rifiuta, imposta l'importo, carica il PDF e il periodo di utilizzo. preparatoreAtletico/<id> = {atleta, nome, cognome, by, at, richiesta, importo, stato, completa,
+       ricevuta:{nome,size,mime,chunks}, scheda:{…}, usoDal, usoAl, motivo, …}; i file a blocchi stanno in preparatoreAtletico/<id>/chunks/<n> (max 10 MB per file). */
+    function paAdmin() { return isAdmin() || (hasAccount() && level('preparatore-atletico') == 'w'); }
+    function paVede() { return isAdmin() || (hasAccount() && level('preparatore-atletico') in ['r', 'w']); }
+    function paMia(id) {
+      return signedIn() && (get(/databases/$(database)/documents/preparatoreAtletico/$(id)).data.by == request.auth.uid
+        || mioAtleta(get(/databases/$(database)/documents/preparatoreAtletico/$(id)).data.atleta));
+    }
+    match /preparatoreAtletico/{id} {
+      allow read: if paVede() || (signedIn() && (resource.data.by == request.auth.uid || mioAtleta(resource.data.atleta)));
+      allow create: if signedIn() && mioAtleta(request.resource.data.atleta)
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.stato == 'attesa'
+        && request.resource.data.completa == false
+        && request.resource.data.keys().hasOnly(['atleta', 'nome', 'cognome', 'by', 'at', 'richiesta', 'importo', 'stato', 'completa', 'ricevuta'])
+        && request.resource.data.richiesta is string && request.resource.data.richiesta.size() > 0 && request.resource.data.richiesta.size() <= 3000
+        && request.resource.data.importo is number
+        && request.resource.data.ricevuta.size > 0 && request.resource.data.ricevuta.size <= 10485760;
+      /* l'atleta può solo completare il caricamento della ricevuta (completa → true); tutto il resto lo decide chi ha la scrittura */
+      allow update: if paAdmin() || (signedIn() && resource.data.by == request.auth.uid
+        && resource.data.completa == false && request.resource.data.completa == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completa']));
+      /* l'atleta annulla solo finché la richiesta è in verifica (o se il caricamento è rimasto a metà) */
+      allow delete: if paAdmin() || (signedIn() && resource.data.by == request.auth.uid
+        && (resource.data.stato == 'attesa' || resource.data.completa == false));
+    }
+    match /preparatoreAtletico/{id}/chunks/{n} {
+      allow read: if paVede() || paMia(id);
+      allow create, update: if paAdmin() || (paMia(id) && get(/databases/$(database)/documents/preparatoreAtletico/$(id)).data.completa == false);
+      allow delete: if paAdmin() || paMia(id);
     }
 
     /* Esami: ogni contenuto ha liv (1 = 6 kyu … 16 = 10 dan). Chi ha la scrittura vede tutto; chi ha la lettura e è un atleta collegato

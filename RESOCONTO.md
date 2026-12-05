@@ -2,7 +2,7 @@
 
 ## OBIETTIVO
 Suite web con login. Gli account li crea solo l'admin, che decide per ogni account (compreso il proprio) lettura/scrittura su ogni sezione e quali account sono admin.
-Sezioni: Documenti, Mail, File importanti, Lezioni, Esami, Tecnici, Atleti, Tessere, Eventi (ex Gare), Ordini, Ricevute, Video, Foto, Archivio. In più una Chat.
+Sezioni: Documenti, Mail, File importanti, Lezioni, Esami, Tecnici, Atleti, Tessere, Eventi (ex Gare), Ordini, Preparatore atletico, Ricevute, Video, Foto, Archivio. In più una Chat.
 Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a destra. In ogni sezione c'è il Promemoria in basso.
 
 ## DECISIONI
@@ -18,6 +18,17 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 ## STATO VERIFICATO (31/10)
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
+
+## NOVITÀ (05/12) – NUOVA SCHEDA «PREPARATORE ATLETICO» (preparatore-atletico.html / .js)
+- FLUSSO: l'atleta (account collegato a un atleta, stessa email di Atleti) apre «Preparatore atletico» → «Richiedi la scheda»: vede l'importo in € e le istruzioni di pagamento, descrive le sue esigenze, allega la RICEVUTA del pagamento (PDF o foto, max 10 MB) e invia. L'admin (o chi ha la scrittura sulla scheda) verifica la ricevuta e ACCETTA o RIFIUTA (con motivo letto dall'atleta). Dopo l'accettazione l'admin carica il PDF della scheda e il PERIODO DI UTILIZZO (utilizzo dal / fino al, oppure durata in settimane o mesi: la data di fine si calcola da sola). L'atleta scarica il PDF da «Le mie schede» e vede «In uso · ancora N giorni», «Inizia il…» o «Scaduta il…».
+- IMPORTO: l'admin imposta l'importo predefinito e le istruzioni di pagamento (IBAN, causale) in «Importo e pagamento»; su ogni richiesta può poi MODIFICARE l'importo in € (campo + «Salva importo»). L'atleta vede l'importo predefinito mentre richiede; se non è stato impostato compare «da concordare».
+- SOTTOMENU admin: Da verificare (con numero) · Accettate (numero di quelle senza PDF) · Rifiutate · Importo e pagamento. Atleta: Richiedi la scheda · Le mie schede. Chi è sia gestore sia atleta vede entrambi i gruppi. Si può rimettere in verifica una richiesta accettata o rifiutata, annullare (atleta, solo finché è in verifica) o eliminare (admin).
+- DOVE STANNO I DATI (solo Firebase, fuori da Telegram, come ordiniInviati e richieste: l'atleta non ha la sessione Telegram): app/preparatore {importo, istruzioni}; preparatoreAtletico/<id> {atleta, nome, cognome, by, at, richiesta, importo, stato 'attesa'|'accettata'|'rifiutata', motivo, ricevuta, completa, scheda, usoDal, usoAl}; i file a blocchi in preparatoreAtletico/<id>/chunks (ricevuta r0…, scheda s<ts>_0…). La richiesta compare all'admin solo a caricamento completo; quelle lasciate a metà da più di un'ora si ripuliscono da sole.
+- HOME: nuovo riquadro «Preparatore atletico» nel gruppo Attività (permesso «Solo dati utente» disponibile); gli atleti collegati hanno il riquadro in «La mia area»; l'admin vede la pillola «N da gestire» e l'avviso in «Da controllare» (richieste da verificare o accettate senza PDF).
+- REGOLE FIRESTORE MODIFICATE (da ripubblicare!): nuova raccolta preparatoreAtletico (+ chunks): l'atleta crea solo per sé e solo con ricevuta, completa il caricamento e annulla finché è in verifica; chi ha la scrittura gestisce tutto; app/preparatore scrivibile anche da chi ha la scrittura sulla scheda (solo importo e istruzioni). Senza ripubblicare, la pagina mostra «Operazione non consentita».
+- DA FARE dopo la pubblicazione: Gestione account → scegliere il permesso della scheda «Preparatore atletico» per chi deve gestirla (l'admin ha già tutto); poi «Importo e pagamento» → impostare importo e IBAN.
+- NON incluso: notifica Telegram o e-mail all'atleta quando la scheda è pronta (la trova nella pagina); la scheda non entra nel Backup né nell'Archivio (stanno solo su Firebase).
+- File: preparatore-atletico.html, preparatore-atletico.js (nuovi), index.html, firestore.rules, cestino.js, storico.js (solo il nome della sezione), RESOCONTO.md. Numeri di versione NON aggiornati. Provato in Chromium headless con Firestore simulato (390 px): richiesta con ricevuta, annullo, verifica, modifica importo, accettazione, caricamento PDF con date e calcolo della fine, salvataggio importo predefinito, nessun errore; NON provato con Firebase reale né con le regole su emulatore.
 
 ## NOVITÀ (30/11) – TEMA «NATALE MAGICO» CON EFFETTI ANIMATI (tema-effetti.js, tema.js, tema-pagina.js, tema-natale-magico.json)
 - Nuovo tema da installare dalla pagina Tema: tema-natale-magico.json. Azzurro ghiaccio / blu notte con rosso, verde e oro; segue chiaro/scuro. Neve depositata sul bordo alto di schede, riquadri, sezioni apribili e finestre (CSS nel tema, funziona anche da solo).

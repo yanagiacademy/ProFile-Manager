@@ -133,7 +133,7 @@ import {archiviato,zona,archiviaScaduti} from "./conservazione.js";
 import {contaProblemi as cassProblemi} from "./cassetta-logica.js";
 
 /* Home organizzata per gruppi. SEC (elenco piatto) resta la base di permessi, ricerca e tabella account */
-const GROUPS=[['Documenti e archivio',['Documenti','File importanti','Documenti in scadenza','Archivio','Cestino']],['Persone',['Tecnici','Atleti','Tessere']],['Attività',['Lezioni','Esami','Eventi','Corsi','Calendario timeline','Ordini']],['Palestra',['Materiale','Cassetta medica']],['Media',['Video','Foto']],['Amministrazione',['Commercialista','Ricevute']],['Comunicazione',['Mail']]];
+const GROUPS=[['Documenti e archivio',['Documenti','File importanti','Documenti in scadenza','Archivio','Cestino']],['Persone',['Tecnici','Atleti','Tessere']],['Attività',['Lezioni','Esami','Eventi','Corsi','Calendario timeline','Ordini','Preparatore atletico']],['Palestra',['Materiale','Cassetta medica']],['Media',['Video','Foto']],['Amministrazione',['Commercialista','Ricevute']],['Comunicazione',['Mail']]];
 const SEC=GROUPS.flatMap(g=>g[1]);
 const key=s=>s.toLowerCase().replace(/\s+/g,'-');
 const $=s=>document.querySelector(s),app=$('#app');
@@ -174,6 +174,7 @@ const P={
  storico:'<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
  tema:'<path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A3.6 3.6 0 0 0 21 10.8C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/>',
  backup:'<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+ 'preparatore-atletico':'<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
  tool:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'
 };
 const ic=(n,c='')=>`<svg${c?` class="${c}"`:''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[n]||''}</svg>`;
@@ -182,7 +183,7 @@ let msgAcc='',msgNew='',newMail='',newExtra='';
 let accReg={},accRegOk=false,allineaT=null;const inVolo=new Map();     /* elenco cifrato degli account su Telegram (argomento «Account»): attivi e rimossi */
 const page=s=>key(s)+'.html';
 /* 'u' = "Solo dati utente" (Atleti, Tecnici, Ordini, Ricevute): nessun accesso ai dati degli altri, vede soltanto i propri (la propria scheda, i propri ordini, le proprie ricevute). Per i dati vale come 'n'. */
-const SOLO_U=['atleti','tecnici','ordini','ricevute','tessere','documenti','video','foto','esami','eventi'];
+const SOLO_U=['atleti','tecnici','ordini','preparatore-atletico','ricevute','tessere','documenti','video','foto','esami','eventi'];
 const perm=s=>{if(!me)return 'n';if(me.admin)return 'w';const v=(me.perms||{})[key(s)]||'n';return v==='u'?'n':v};
 const solo=s=>!!me&&!me.admin&&(me.perms||{})[key(s)]==='u';
 const allItems=()=>SEC.filter(s=>s!=='Cestino').flatMap(s=>(items[key(s)]||[]).map(i=>({...i,sec:s}))).filter(i=>!i.lesson&&!i.evento&&(!i.tesAtl||i.archiviatoIl)&&(!i.archiviatoIl||perm('Archivio')!=='n')).map(i=>i.archiviatoIl?{...i,sec:'Archivio'}:i);
@@ -213,9 +214,9 @@ else{fa=initializeApp(firebaseConfig);auth=getAuth(fa);db=getFirestore(fa);
     unsubMe=onSnapshot(doc(db,'users',uid),sn=>{me=sn.exists()?{id:uid,...sn.data()}:null;onMe()},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')})})}
 
 function box(t,m,extra=''){return`<div class="wrap"><div class="card login"><span class="lgb"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><h1>ProFile Manager</h1><h2 style="margin-top:12px">${esc(t)}</h2><div class="mu">${esc(m)}</div>${extra}</div></div>`}
-function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;cassN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
+function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;paN=0;cassN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
 let cal=[],evU=[],calCfg=null,calPronto=false,miProfili=[];     /* Calendario: voci per questo account, eventi (account «Solo dati utente») e pausa delle routine → prossimo appuntamento sotto il saluto */
-let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,cassN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
+let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,paN=0,cassN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
 let setupFatto=false;
 const nomeAcc=id=>{const a=accounts.find(z=>z.id===id);return a?(a.name||a.email||id):id};
 /* atleta con tessera: l'email dell'account coincide con quella inserita dall'admin nella scheda Atleti */
@@ -242,6 +243,8 @@ function onMe(){
   if(me.admin)unsubs.push(onSnapshot(collection(db,'atletiModifiche'),sn=>{modN=sn.docs.filter(d=>Object.keys(d.data().campi||{}).length).length;render()},()=>{modN=0}));
   /* ordini nuovi degli atleti: li vede chi ha Ordini in lettura o scrittura */
   if(me.admin||['r','w'].includes((me.perms||{}).ordini))unsubs.push(onSnapshot(collection(db,'ordiniInviati'),sn=>{ordN=sn.docs.filter(d=>{const x=d.data();return x.stato==='inviato'||(x.stato==='pagamento'&&x.bonifico&&!x.pagato)}).length;render()},()=>{ordN=0}));
+  /* preparatore atletico: richieste di scheda da verificare e schede accettate senza PDF (le vede chi ha la sezione in lettura o scrittura) */
+  if(me.admin||['r','w'].includes((me.perms||{})['preparatore-atletico']))unsubs.push(onSnapshot(collection(db,'preparatoreAtletico'),sn=>{paN=sn.docs.filter(d=>{const x=d.data();return x.completa&&(x.stato==='attesa'||(x.stato==='accettata'&&!x.scheda))}).length;render()},()=>{paN=0}));
   /* cassetta medica: articoli scaduti, in scadenza o sotto la quantità minima */
   if(me.admin||['r','w'].includes((me.perms||{})['cassetta-medica']))unsubs.push(onSnapshot(collection(db,'sections','cassetta-medica','items'),sn=>{cassN=cassProblemi(sn.docs.map(d=>({id:d.id,...d.data()})));render()},()=>{cassN=0}));
   /* bonifici degli atleti (interni) caricati e ancora da verificare */
@@ -329,6 +332,7 @@ const mioHtml=()=>{
   const t=[];
   if(mio&&!solo('Atleti'))t.push(`<a class="tile" href="atleti.html"><span class="ico">${ic('atleti')}</span><span class="tn">${mioN>1?'Le schede dei miei figli':'La mia tessera'}</span><span class="ts">${mioN>1?'Tessera e certificato di ognuno':'Tessera, certificato e miei dati'}</span></a>`);
   if(mio&&!solo('Ordini'))t.push(`<a class="tile" href="ordini.html"><span class="ico">${ic('ordini')}</span><span class="tn">Ordina il materiale</span><span class="ts">Scegli i prodotti e invia l’ordine</span></a>`);
+  if(mio&&!solo('Preparatore atletico'))t.push(`<a class="tile" href="preparatore-atletico.html"><span class="ico">${ic('preparatore-atletico')}</span><span class="tn">Preparatore atletico</span><span class="ts">Richiedi la tua scheda personalizzata</span></a>`);
   if(mio&&perm('Ricevute')==='n'&&!solo('Ricevute'))t.push(`<a class="tile" href="ricevute.html"><span class="ico">${ic('ricevute')}</span><span class="tn">${mioN>1?'Le ricevute dei miei figli':'Le mie ricevute'}</span><span class="ts">Guarda e scarica i pagamenti</span></a>`);
   if(mioTec&&!solo('Tecnici'))t.push(`<a class="tile" href="tecnici.html"><span class="ico">${ic('tecnici')}</span><span class="tn">La mia area di tecnico</span><span class="ts">Tessera, tesserini e miei dati</span></a>`);
   return t.length?`<h3 class="gt">La mia area</h3><div class="grid">${t.join('')}</div>`:''};
@@ -376,6 +380,7 @@ function alertsHtml(){
   if(esN&&(me.admin||['r','w'].includes((me.perms||{}).eventi)))a.push(['Eventi',esN+(esN===1?' iscrizione di un\'associazione esterna da confermare (bonifico da verificare)':' iscrizioni di associazioni esterne da confermare (bonifici da verificare)')]);
   if(me.admin&&modN)a.push(['Atleti',modN+(modN===1?' modifica dei dati di un atleta da rivedere':' modifiche dei dati degli atleti da rivedere')]);
   if(perm('Ordini')!=='n'&&ordN)a.push(['Ordini',ordN+(ordN===1?' ordine da gestire (nuovo o con bonifico da verificare)':' ordini da gestire (nuovi o con bonifico da verificare)')]);
+  if(perm('Preparatore atletico')!=='n'&&paN)a.push(['Preparatore atletico',paN+(paN===1?' richiesta di scheda da gestire (da verificare o senza PDF)':' richieste di scheda da gestire (da verificare o senza PDF)')]);
   if(perm('Cassetta medica')!=='n'&&cassN)a.push(['Cassetta medica',cassN+(cassN===1?' articolo scaduto, in scadenza o sotto la quantità minima':' articoli scaduti, in scadenza o sotto la quantità minima')]);
   if(me.admin&&bkDaFare())a.push(['Backup',bk===null?'Nessun backup eseguito finora':'Ultimo backup '+giorniDa(bk)+' giorni fa']);
   const ric=me.admin?ricTot():0;
@@ -385,14 +390,14 @@ const loaded=k=>k==='file-importanti'||k==='documenti-in-scadenza'?items.documen
 /* Riquadro di una sezione: icona, nome, quanti elementi; badge rosso = da fare/in scadenza, giallo = da rivedere/verificare */
 function tile(s){
   const k=key(s),ico=`<span class="ico">${ic(k)}</span>`;
-  if(solo(s))return`<button class="tile" data-s="${esc(s)}">${ico}<span class="tn">${esc(s)}</span><span class="ts">${({ordini:'I miei ordini',ricevute:'Le mie ricevute',tessere:'La mia tessera',documenti:'I miei documenti',video:'I miei video',foto:'Le mie foto',esami:'Il mio materiale',eventi:'I miei eventi'})[key(s)]||'La mia scheda'}</span></button>`;
+  if(solo(s))return`<button class="tile" data-s="${esc(s)}">${ico}<span class="tn">${esc(s)}</span><span class="ts">${({ordini:'I miei ordini',ricevute:'Le mie ricevute',tessere:'La mia tessera',documenti:'I miei documenti',video:'I miei video',foto:'Le mie foto',esami:'Il mio materiale',eventi:'I miei eventi','preparatore-atletico':'Le mie schede'})[key(s)]||'La mia scheda'}</span></button>`;
   const p=perm(s);if(p==='n')return'';
   const n=count(s),pills=[];
   const ver=k==='archivio'?[...(items.documenti||[]),...(items.tessere||[])].filter(i=>zona(i)==='verifica').length:0,
     nt=k==='atleti'?(items.atleti||[]).filter(testDaFare).length:0,
     ne=k==='eventi'?(items.eventi||[]).filter(e=>eventoInScadenza(e)).length:0,
     ntes=k==='tessere'?(items.tessere||[]).filter(tesseraAlert).length:0,
-    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,nca=k==='cassetta-medica'?cassN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
+    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,npa=k==='preparatore-atletico'?paN:0,nca=k==='cassetta-medica'?cassN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
   if(nsc)pills.push(['',nsc+' in scadenza']);
   if(ntes)pills.push(['',ntes+' in scadenza']);
   if(ne)pills.push(['',ne+' in scadenza']);
@@ -400,6 +405,7 @@ function tile(s){
   if(nm)pills.push(['am',nm+' da rivedere']);
   if(nca)pills.push(['am',nca+' da controllare']);
   if(no)pills.push(['am',no+(no===1?' nuovo ordine':' nuovi ordini')]);
+  if(npa)pills.push(['am',npa+' da gestire']);
   if(nbv)pills.push(['am',nbv+(nbv===1?' bonifico da verificare':' bonifici da verificare')]);
   if(nes)pills.push(['am',nes+(nes===1?' iscrizione esterna da confermare':' iscrizioni esterne da confermare')]);
   if(ver)pills.push(['am',ver+' da verificare']);

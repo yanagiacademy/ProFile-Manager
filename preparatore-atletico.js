@@ -1,0 +1,277 @@
+/* Preparatore atletico: l'atleta richiede una scheda di allenamento personalizzata, allegando la ricevuta del pagamento;
+   l'admin (o chi ha la scrittura) verifica il pagamento, accetta o rifiuta, carica il PDF della scheda e indica il periodo di utilizzo.
+
+   Dove stanno i dati (solo Firebase, fuori da Telegram: l'atleta non ha la sessione Telegram, come ordiniInviati e richieste):
+     app/preparatore                       {importo, istruzioni}  importo predefinito in € e istruzioni per il bonifico (le scrive l'admin)
+     preparatoreAtletico/<id>              {atleta, nome, cognome, by, at, richiesta, importo, stato:'attesa'|'accettata'|'rifiutata', motivo,
+                                            ricevuta:{nome,size,mime,chunks}, completa, scheda:{nome,size,mime,chunks,pre}, usoDal, usoAl}
+     preparatoreAtletico/<id>/chunks/<pre><n>   contenuto dei file a blocchi (ricevuta: r0, r1…; scheda: s<ts>_0…), max 10 MB a file */
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDoc,getDocs,serverTimestamp,Bytes,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {firebaseConfig} from "./firebase-config.js";
+import {saveBlob,guessMime} from "./file-tools.js";
+
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const box=(t,m)=>`<div class="wrap"><div class="card login"><h1>ProFile Manager</h1><h2 style="margin-top:12px">${esc(t)}</h2><div class="mu">${esc(m)}</div><p style="margin-top:16px"><a href="index.html" class="mu">← Torna alla suite</a></p></div></div>`;
+function tick(){const d=new Date();$('#clock').textContent=d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}
+tick();setInterval(tick,15000);
+
+const COLL='preparatoreAtletico',CH=900000,MAX=10*1024*1024,SEC='preparatore-atletico';
+let auth,db,uid=null,me=null,unsubs=[],started=false,tab='';
+let tutte=[],miei=[],prezzo={importo:0,istruzioni:''},mio=null,mioState='',msg='',per='',testo='',fileRic=null,inInvio='',errForm='';
+const aperti=new Set();
+
+/* ---------- permessi: admin = scrittura; chi ha lettura vede e basta; chi è atleta collegato richiede la propria scheda ---------- */
+const perm=()=>me?(me.admin?'w':((me.perms||{})[SEC]||'n')):'n';
+const gest=()=>perm()==='r'||perm()==='w',scrive=()=>perm()==='w';
+
+/* ---------- utilità ---------- */
+const ms=t=>t&&t.toMillis?t.toMillis():(typeof t==='number'?t:0);
+const quando=m=>m?new Date(m).toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric'}):'';
+const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace('€','').replace(',','.'));return isFinite(n)&&n>0?Math.round(n*100)/100:0};
+const eur=n=>num(n)?'€ '+num(n).toFixed(2).replace('.',','):'da concordare';
+const nomeDi=o=>((o.cognome||'')+' '+(o.nome||'')).trim()||'Atleta';
+const dim=b=>b>=1048576?(b/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const pad=n=>String(n).padStart(2,'0');
+const isoDi=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const oggi=()=>isoDi(new Date());
+const fmtD=s=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||'')))return '';const [y,m,g]=s.split('-').map(Number);return new Date(y,m-1,g).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})};
+/* fine utilizzo = inizio + durata − 1 giorno (4 settimane dal 1/12 → fino al 28/12) */
+function fineDa(dal,n,u){if(!/^\d{4}-\d{2}-\d{2}$/.test(dal||'')||!(n>0))return '';const [y,m,g]=dal.split('-').map(Number),d=new Date(y,m-1,g);if(u==='m'){const dd=d.getDate();d.setMonth(d.getMonth()+n);if(d.getDate()!==dd)d.setDate(0)}else d.setDate(d.getDate()+n*7);d.setDate(d.getDate()-1);return isoDi(d)}
+/* stato del periodo di utilizzo: [testo, classe chip] */
+function uso(r){
+  if(!r.usoDal||!r.usoAl)return null;
+  const t=oggi();
+  if(t<r.usoDal)return ['Inizia il '+fmtD(r.usoDal),''];
+  if(t>r.usoAl)return ['Scaduta il '+fmtD(r.usoAl),'bad'];
+  const [y,m,g]=r.usoAl.split('-').map(Number),gg=Math.round((new Date(y,m-1,g)-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/864e5);
+  return ['In uso · '+(gg===0?'scade oggi':gg===1?'ancora 1 giorno':'ancora '+gg+' giorni'),gg<=7?'warn':'ok']}
+const STATO={attesa:['In verifica','warn'],accettata:['Accettata','ok'],rifiutata:['Rifiutata','bad']};
+const errTxt=x=>{const c=x&&x.code||'';return c==='permission-denied'?'Operazione non consentita (controlla i permessi o che le regole Firestore siano pubblicate).':c==='unavailable'?'Connessione assente: riprova tra poco.':(x&&x.message)||'Operazione non riuscita.'};
+
+/* ---------- file a blocchi ---------- */
+async function caricaBlocchi(id,pre,file,say){
+  const n=Math.max(1,Math.ceil(file.size/CH));
+  for(let k=0;k<n;k++){
+    const buf=new Uint8Array(await file.slice(k*CH,(k+1)*CH).arrayBuffer());
+    await setDoc(doc(db,COLL,id,'chunks',pre+k),{i:k,data:Bytes.fromUint8Array(buf)});
+    if(say)say(Math.round((k+1)/n*100))}
+  return n}
+async function eliminaBlocchi(id,pre,n){for(let k=0;k<n;k++)await deleteDoc(doc(db,COLL,id,'chunks',pre+k)).catch(()=>{})}
+async function scaricaFile(id,pre,meta){
+  const parti=[];
+  for(let k=0;k<(meta.chunks||0);k++){
+    const s=await getDoc(doc(db,COLL,id,'chunks',pre+k));
+    if(!s.exists())throw new Error('Il file non è completo: chiedi di ricaricarlo.');
+    parti.push(s.data().data.toUint8Array())}
+  saveBlob(new Blob(parti,{type:guessMime(meta.nome,meta.mime)}),meta.nome||'file')}
+async function eliminaRichiesta(r){
+  await eliminaBlocchi(r.id,'r',(r.ricevuta||{}).chunks||0);
+  if(r.scheda)await eliminaBlocchi(r.id,r.scheda.pre||'s',r.scheda.chunks||0);
+  await deleteDoc(doc(db,COLL,r.id))}
+
+/* ---------- finestra di dialogo ---------- */
+function modal(ttl,body,okLabel,onOk){
+  const o=document.createElement('div');o.className='ov';o.style.zIndex=30;
+  o.innerHTML=`<div class="card dlg big" role="dialog" aria-modal="true" aria-label="${esc(ttl)}"><h2 style="margin:0 0 4px">${esc(ttl)}</h2>${body}<p class="err" role="alert" data-er></p><div class="dact"><button class="btn ghost" data-x>Annulla</button><button class="btn" data-ok>${esc(okLabel)}</button></div></div>`;
+  const er=o.querySelector('[data-er]'),kd=e=>{if(e.key==='Escape'){e.stopPropagation();close()}},close=()=>{o.remove();window.removeEventListener('keydown',kd,true)};
+  window.addEventListener('keydown',kd,true);o.addEventListener('click',e=>{if(e.target===o)close()});
+  o.querySelector('[data-x]').onclick=close;
+  o.querySelector('[data-ok]').onclick=async()=>{const b=o.querySelector('[data-ok]');b.disabled=true;er.textContent='';
+    try{if(await onOk(o,er)!==false)close()}catch(x){console.error(x);er.textContent=errTxt(x)}b.disabled=false};
+  document.body.append(o);return o}
+
+/* ---------- elenchi ---------- */
+const richiesteComplete=()=>tutte.filter(r=>r.completa).sort((a,b)=>ms(b.at)-ms(a.at));
+const perStato=s=>richiesteComplete().filter(r=>r.stato===s);
+const mieiOrd=()=>(gest()?tutte.filter(r=>r.by===uid):miei).slice().sort((a,b)=>ms(b.at)-ms(a.at));
+const chi=()=>mio?mio.ids.map(id=>({id,n:nomeDi(mio.nomi[id]||{})})):[];
+const acc=(id,titolo,extra,corpo)=>{const a=aperti.has(id);
+  return `<div class="card" style="margin-bottom:10px"><button type="button" class="acch" data-a="tog" data-id="${esc(id)}" aria-expanded="${a}"><span class="acct">${titolo}</span>${extra||''}<span class="accp" aria-hidden="true">${a?'−':'+'}</span></button><div class="accb" ${a?'':'hidden'}>${corpo}</div></div>`};
+const chipStato=r=>{const [l,c]=STATO[r.stato]||['',''];return `<span class="chip ${c}">${esc(l)}</span>`};
+const chipUso=r=>{const u=uso(r);return u?`<span class="chip ${u[1]}">${esc(u[0])}</span>`:''};
+
+/* ---------- lato atleta ---------- */
+function nuovaHtml(){
+  const W=chi(),sel=W.some(c=>c.id===per)?per:((W[0]||{}).id||'');
+  return `${msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:''}
+    <div class="card"><h2 style="margin:0 0 4px">Richiedi la tua scheda personalizzata</h2>
+      <div class="mu">Descrivi le tue esigenze, paga l’importo indicato e allega la ricevuta: il preparatore verifica il pagamento e ti carica la scheda in PDF.</div>
+      <div class="fbox"><b>Importo della scheda: ${esc(eur(prezzo.importo))}</b>${prezzo.istruzioni?`<div class="mu" style="white-space:pre-wrap;margin-top:4px">${esc(prezzo.istruzioni)}</div>`:''}</div>
+      ${W.length>1?`<label for="per">Per chi è la scheda</label><select id="per">${W.map(c=>`<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.n)}</option>`).join('')}</select>`:`<div class="mu">Scheda per <b>${esc((W[0]||{}).n||'')}</b></div>`}
+      <label for="esig">Le tue esigenze</label><textarea id="esig" style="min-height:120px" placeholder="Obiettivo, sport e livello, giorni di allenamento a settimana, attrezzatura disponibile, infortuni o limitazioni…">${esc(testo)}</textarea>
+      <label for="ricf">Ricevuta del pagamento (PDF o foto, max 10 MB)</label><input id="ricf" type="file" accept="application/pdf,image/*">
+      ${fileRic?`<div class="mu">File scelto: <b>${esc(fileRic.name)}</b> (${esc(dim(fileRic.size))})</div>`:''}
+      ${errForm?`<p class="err" role="alert">${esc(errForm)}</p>`:''}
+      <div class="dact"><button class="btn" data-a="invia" ${inInvio?'disabled':''}>${inInvio?esc(inInvio):'Invia la richiesta'}</button></div></div>`}
+function schedaAtleta(r){
+  const s=r.stato,u=chipUso(r);
+  let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd><dt>Importo</dt><dd>${esc(eur(r.importo))}</dd></dl></div>
+    <div class="fbox"><div class="mu">Le tue esigenze</div><div style="white-space:pre-wrap">${esc(r.richiesta)}</div></div>`;
+  if(s==='attesa')corpo+=`<div class="mu">Il preparatore sta verificando il pagamento. Riceverai qui la scheda appena è pronta.</div><div class="dact"><button class="btn ghost sm" data-a="annulla" data-id="${esc(r.id)}">Annulla la richiesta</button></div>`;
+  else if(s==='rifiutata')corpo+=`<div class="fbox"><b>Richiesta rifiutata</b>${r.motivo?`<div style="white-space:pre-wrap">${esc(r.motivo)}</div>`:''}</div>`;
+  else{
+    corpo+=r.scheda?`<div class="fbox"><b>La tua scheda è pronta</b>${r.usoDal&&r.usoAl?`<div class="mu">Da usare dal ${esc(fmtD(r.usoDal))} al ${esc(fmtD(r.usoAl))}</div>`:''}<div class="dact"><button class="btn sm" data-a="scarica" data-id="${esc(r.id)}">Scarica la scheda (PDF)</button></div></div>`:'<div class="fbox"><b>Pagamento verificato</b><div class="mu">La scheda è in preparazione: comparirà qui.</div></div>'}
+  return acc('m_'+r.id,`Scheda del ${esc(quando(ms(r.at)))} · ${esc(nomeDi(r))}`,`<span class="chips">${chipStato(r)}${s==='accettata'&&r.scheda?u:''}</span>`,corpo)}
+function mieHtml(){
+  const l=mieiOrd();
+  return `${msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:''}${l.length?l.map(schedaAtleta).join(''):'<div class="card emp"><b>Nessuna scheda richiesta</b><div class="mu">Vai su «Richiedi la scheda» per chiederne una.</div></div>'}`}
+
+/* ---------- lato admin ---------- */
+function formScheda(r){
+  const dal=r.usoDal||oggi(),al=r.usoAl||'';
+  return `<h3 class="gt" style="margin:10px 0 4px">Scheda e periodo di utilizzo</h3>
+    ${r.scheda?`<div class="fbox"><b>${esc(r.scheda.nome)}</b> <span class="mu">${esc(dim(r.scheda.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaS" data-id="${esc(r.id)}">Apri / scarica il PDF</button></div></div>`:''}
+    ${scrive()?`<label for="f_${esc(r.id)}">${r.scheda?'Sostituisci il PDF (facoltativo)':'PDF della scheda'}</label><input id="f_${esc(r.id)}" type="file" accept="application/pdf">
+    <div class="two"><div><label for="dal_${esc(r.id)}">Utilizzo dal</label><input id="dal_${esc(r.id)}" type="date" value="${esc(dal)}"></div>
+    <div><label for="al_${esc(r.id)}">Fino al</label><input id="al_${esc(r.id)}" type="date" value="${esc(al)}"></div></div>
+    <div class="mu" style="margin-top:6px">Oppure indica la durata e la data di fine si calcola da sola:</div>
+    <div class="fr"><input id="dn_${esc(r.id)}" type="number" min="1" max="60" inputmode="numeric" placeholder="Durata" style="max-width:110px"><select id="du_${esc(r.id)}" style="max-width:150px"><option value="s">settimane</option><option value="m">mesi</option></select></div>
+    <div class="dact"><button class="btn sm" data-a="salvaS" data-id="${esc(r.id)}">${r.scheda?'Salva':'Carica la scheda'}</button></div>`:''}`}
+function richiestaAdmin(r){
+  const s=r.stato;
+  let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd></dl></div>
+    <div class="fbox"><div class="mu">Esigenze dell’atleta</div><div style="white-space:pre-wrap">${esc(r.richiesta)}</div></div>
+    <div class="fbox"><b>Ricevuta di pagamento</b>${r.ricevuta?` <span class="mu">${esc(r.ricevuta.nome)} · ${esc(dim(r.ricevuta.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaR" data-id="${esc(r.id)}">Apri / scarica la ricevuta</button></div>`:''}</div>
+    ${scrive()?`<label for="imp_${esc(r.id)}">Importo della scheda (€)</label><div class="fr"><input id="imp_${esc(r.id)}" type="number" min="0" step="0.01" inputmode="decimal" value="${num(r.importo)||''}" style="max-width:150px"><button class="btn ghost sm" data-a="salvaImp" data-id="${esc(r.id)}">Salva importo</button></div>`:`<div class="mu">Importo: <b>${esc(eur(r.importo))}</b></div>`}`;
+  if(s==='attesa'&&scrive())corpo+=`<div class="dact"><button class="btn sm" data-a="accetta" data-id="${esc(r.id)}">✔ Pagamento verificato · Accetta</button><button class="btn ghost sm" data-a="rifiuta" data-id="${esc(r.id)}">Rifiuta</button></div>`;
+  if(s==='rifiutata')corpo+=`<div class="fbox"><b>Rifiutata</b>${r.motivo?`<div style="white-space:pre-wrap">${esc(r.motivo)}</div>`:''}</div>${scrive()?`<div class="dact"><button class="btn ghost sm" data-a="riattesa" data-id="${esc(r.id)}">Rimetti in verifica</button></div>`:''}`;
+  if(s==='accettata')corpo+=formScheda(r)+(scrive()?`<div class="dact"><button class="btn ghost sm" data-a="riattesa" data-id="${esc(r.id)}">Rimetti in verifica</button></div>`:'');
+  if(scrive())corpo+=`<div class="dact"><button class="btn ghost sm" data-a="elimina" data-id="${esc(r.id)}">Elimina la richiesta</button></div>`;
+  return acc('a_'+r.id,`${esc(nomeDi(r))} · ${esc(quando(ms(r.at)))}`,`<span class="chips">${chipStato(r)}${s==='accettata'?(r.scheda?'':'<span class="chip warn">PDF da caricare</span>')+chipUso(r):''}</span>`,corpo)}
+function faseHtml(st){
+  const l=perStato(st);
+  const sp={attesa:'Richieste da verificare: controlla la ricevuta, poi «Accetta» oppure «Rifiuta».',accettata:'Pagamento verificato: carica il PDF della scheda e indica da quando a quando va usata.',rifiutata:'Richieste rifiutate.'}[st];
+  const ord=st==='accettata'?l.slice().sort((a,b)=>(a.scheda?1:0)-(b.scheda?1:0)||String(a.usoAl||'9').localeCompare(String(b.usoAl||'9'))):l;
+  return `<div class="mu" style="margin-bottom:8px">${esc(sp)}</div>${ord.length?ord.map(richiestaAdmin).join(''):'<div class="card emp"><b>Nessuna richiesta</b></div>'}`}
+function prezzoHtml(){
+  return `<div class="card"><h2 style="margin:0 0 4px">Importo e pagamento</h2><div class="mu">L’atleta vede questo importo quando richiede la scheda. Per una singola scheda puoi cambiarlo dalla sua richiesta.</div>
+    <label for="pimp">Importo predefinito della scheda (€)</label><input id="pimp" type="number" min="0" step="0.01" inputmode="decimal" value="${num(prezzo.importo)||''}" style="max-width:160px">
+    <label for="pist">Come pagare (IBAN, intestatario, causale)</label><textarea id="pist" style="min-height:90px">${esc(prezzo.istruzioni||'')}</textarea>
+    ${scrive()?`<div class="dact"><button class="btn" data-a="salvaPrezzo">Salva</button></div>`:'<div class="mu">Hai la sola lettura: non puoi modificarlo.</div>'}</div>`}
+
+/* ---------- azioni ---------- */
+const trova=id=>tutte.find(r=>r.id===id)||miei.find(r=>r.id===id);
+async function invia(){
+  errForm='';
+  const W=chi(),sel=W.some(c=>c.id===per)?per:(W[0]||{}).id,at=sel&&mio.nomi[sel]||{};
+  if(!sel){errForm='Il tuo account non è collegato a un atleta.';return render()}
+  if(!testo.trim()){errForm='Descrivi le tue esigenze.';return render()}
+  if(!fileRic){errForm='Allega la ricevuta del pagamento.';return render()}
+  if(fileRic.size>MAX){errForm='La ricevuta supera i 10 MB.';return render()}
+  inInvio='Invio in corso…';render();
+  let id='';
+  try{
+    const n=Math.max(1,Math.ceil(fileRic.size/CH));
+    const ref=await addDoc(collection(db,COLL),{atleta:sel,nome:at.nome||'',cognome:at.cognome||'',by:uid,at:serverTimestamp(),richiesta:testo.trim().slice(0,3000),importo:num(prezzo.importo),stato:'attesa',completa:false,ricevuta:{nome:fileRic.name,size:fileRic.size,mime:fileRic.type||'',chunks:n}});
+    id=ref.id;
+    await caricaBlocchi(id,'r',fileRic,p=>{inInvio='Caricamento ricevuta '+p+'%';render()});
+    await updateDoc(ref,{completa:true});
+    testo='';fileRic=null;msg='Richiesta inviata. Il preparatore verificherà il pagamento: troverai la scheda in «Le mie schede».';tab='mie'
+  }catch(x){console.error(x);errForm='Invio non riuscito: '+errTxt(x);if(id){await eliminaBlocchi(id,'r',Math.ceil(fileRic.size/CH));await deleteDoc(doc(db,COLL,id)).catch(()=>{})}}
+  inInvio='';render()}
+async function azione(a,b){
+  const id=b.dataset.id,r=id&&trova(id);
+  if(a==='invia')return invia();
+  if(a==='annulla'){if(!r||!confirm('Annullare la richiesta? La ricevuta caricata verrà eliminata.'))return;await eliminaRichiesta(r);msg='Richiesta annullata.';return}
+  if(a==='scarica'&&r){b.disabled=true;try{await scaricaFile(r.id,r.scheda.pre||'s',r.scheda)}finally{b.disabled=false}return}
+  if(a==='scaricaS'&&r){b.disabled=true;try{await scaricaFile(r.id,r.scheda.pre||'s',r.scheda)}finally{b.disabled=false}return}
+  if(a==='scaricaR'&&r){b.disabled=true;try{await scaricaFile(r.id,'r',r.ricevuta)}finally{b.disabled=false}return}
+  if(a==='salvaPrezzo'){await setDoc(doc(db,'app','preparatore'),{importo:num($('#pimp').value),istruzioni:$('#pist').value.trim().slice(0,1000)});msg='Importo e istruzioni salvati.';return}
+  if(!r)return;
+  if(a==='salvaImp'){const v=num($('#imp_'+id).value);await updateDoc(doc(db,COLL,id),{importo:v});msg='Importo aggiornato: '+eur(v)+'.';return}
+  if(a==='accetta'){await updateDoc(doc(db,COLL,id),{stato:'accettata',verificatoAt:Date.now(),verificatoDa:uid,motivo:deleteField()});aperti.add('a_'+id);msg='Richiesta accettata: carica ora il PDF della scheda.';tab='accettata';return}
+  if(a==='rifiuta'){
+    modal('Rifiuta la richiesta',`<label for="mot">Motivo (l’atleta lo leggerà)</label><textarea id="mot" placeholder="Es. Ricevuta non leggibile o importo non corretto"></textarea>`,'Rifiuta',async o=>{
+      await updateDoc(doc(db,COLL,id),{stato:'rifiutata',motivo:o.querySelector('#mot').value.trim().slice(0,500),verificatoAt:Date.now(),verificatoDa:uid});msg='Richiesta rifiutata.';render()});
+    return false}
+  if(a==='riattesa'){await updateDoc(doc(db,COLL,id),{stato:'attesa'});msg='Richiesta rimessa in verifica.';tab='attesa';return}
+  if(a==='elimina'){if(!confirm('Eliminare definitivamente la richiesta, la ricevuta e la scheda?'))return;await eliminaRichiesta(r);msg='Richiesta eliminata.';return}
+  if(a==='salvaS')return salvaScheda(r,b)}
+async function salvaScheda(r,b){
+  const f=$('#f_'+r.id).files[0],dal=$('#dal_'+r.id).value,al=$('#al_'+r.id).value;
+  if(!dal||!al)return alert('Indica da quando a quando va usata la scheda (oppure la durata).');
+  if(al<dal)return alert('La data di fine è precedente a quella di inizio.');
+  if(!f&&!r.scheda)return alert('Scegli il PDF della scheda.');
+  if(f){if(f.size>MAX)return alert('Il PDF supera i 10 MB.');if(!(f.type==='application/pdf'||/\.pdf$/i.test(f.name)))return alert('La scheda deve essere un file PDF.')}
+  b.disabled=true;const t=b.textContent;
+  try{
+    let meta=r.scheda||null;const vecchia=r.scheda;
+    if(f){const pre='s'+Date.now()+'_',n=await caricaBlocchi(r.id,pre,f,p=>{b.textContent='Caricamento '+p+'%'});meta={nome:f.name,size:f.size,mime:'application/pdf',chunks:n,pre}}
+    await updateDoc(doc(db,COLL,r.id),{scheda:meta,usoDal:dal,usoAl:al,schedaAt:Date.now()});
+    if(f&&vecchia)await eliminaBlocchi(r.id,vecchia.pre||'s',vecchia.chunks||0);
+    msg='Scheda salvata: l’atleta la trova nelle sue schede.'
+  }finally{b.disabled=false;b.textContent=t}}
+
+/* ---------- caricamenti ---------- */
+async function caricaMio(){
+  const e=auth.currentUser&&auth.currentUser.email;if(!e)return false;
+  try{
+    const k=await getDoc(doc(db,'atletiEmail',e.toLowerCase()));if(!k.exists())return false;
+    const d=k.data(),ids=(d.atleti&&d.atleti.length)?d.atleti:(d.atleta?[d.atleta]:[]);if(!ids.length)return false;
+    const nomi={};
+    for(const id of ids){try{const s=await getDoc(doc(db,'atletiDati',id));nomi[id]=s.exists()?{nome:s.data().nome||'',cognome:s.data().cognome||''}:{nome:'',cognome:''}}catch(x){nomi[id]={nome:'',cognome:''}}}
+    mio={ids,nomi};if(!per||!ids.includes(per))per=ids[0];return true
+  }catch(x){console.error(x);return false}}
+/* richieste lasciate a metà (caricamento interrotto da più di un'ora): le ripulisce chi le ha create */
+function ripulisci(l){l.filter(r=>!r.completa&&r.by===uid&&ms(r.at)&&Date.now()-ms(r.at)>36e5).forEach(r=>eliminaRichiesta(r).catch(()=>{}))}
+
+/* ---------- disegno ---------- */
+function tabs(){
+  const M=[];
+  if(gest())M.push(['attesa','Da verificare'],['accettata','Accettate'],['rifiutata','Rifiutate'],['prezzo','Importo e pagamento']);
+  if(mio)M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede']);
+  return M}
+function render(){
+  const M=tabs();
+  if(!M.length){app.innerHTML=mioState==='load'?box('Un momento…','Sto controllando il tuo account.'):box('Nessun accesso','Questa sezione è per gli atleti collegati a un account e per chi la gestisce. Chiedi all’admin.');return}
+  if(!M.some(x=>x[0]===tab))tab=M[0][0];
+  const cnt={};if(gest()){cnt.attesa=perStato('attesa').length;cnt.accettata=perStato('accettata').filter(r=>!r.scheda).length}
+  const corpo=tab==='nuova'?nuovaHtml():tab==='mie'?mieHtml():tab==='prezzo'?prezzoHtml():faseHtml(tab);
+  const msgBox=(tab==='nuova'||tab==='mie')?'':(msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:'');
+  app.innerHTML=`<div class="top"><a class="btn ghost sm" href="index.html" style="text-decoration:none">← Suite</a><span class="who">${esc(me.name||me.email||'')}</span><button class="btn ghost sm" id="out">Esci</button></div>
+  <div class="wrap"><div class="hd"><span class="lgbox"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><div class="grow"><h2 style="margin:0">Preparatore atletico</h2><span class="badge">${gest()?(scrive()?'Gestione: lettura e scrittura':'Gestione: sola lettura'):'Nuova scheda'}</span></div></div>
+  ${M.length>1?`<div class="dtabs" role="tablist" aria-label="Preparatore atletico">${M.map(([k,l])=>`<button type="button" role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}${cnt[k]?` <span class="n">${cnt[k]}</span>`:''}</button>`).join('')}</div>`:''}
+  ${msgBox}${corpo}</div>`;
+  const at=app.querySelector('.dtabs [aria-selected="true"]'),bar=at&&at.parentElement;if(bar)bar.scrollLeft=Math.max(0,at.offsetLeft-(bar.clientWidth-at.offsetWidth)/2);
+  $('#out').onclick=()=>signOut(auth).then(()=>location.href='index.html')}
+/* aggiornamenti in arrivo da Firebase: non ridisegna mentre si sta scrivendo in un campo */
+function renderBg(){const e=document.activeElement;if(e&&app.contains(e)&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))return;render()}
+
+if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora collegato','Compila firebase-config.js con i dati del progetto.')}
+else{
+  auth=getAuth(initializeApp(firebaseConfig));db=getFirestore(auth.app);
+  app.onclick=async e=>{
+    const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;msg='';errForm='';render();return}
+    const tg=e.target.closest('[data-a="tog"]');
+    if(tg){const id=tg.dataset.id,ap=!aperti.has(id);if(ap)aperti.add(id);else aperti.delete(id);tg.setAttribute('aria-expanded',ap);tg.querySelector('.accp').textContent=ap?'−':'+';tg.nextElementSibling.hidden=!ap;return}
+    const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
+    try{const r=await azione(b.dataset.a,b);if(r!==false)render()}
+    catch(x){console.error(x);alert('Operazione non riuscita: '+errTxt(x))}};
+  app.oninput=e=>{
+    const t=e.target;
+    if(t.id==='esig')testo=t.value;
+    else if(/^(dn|du|dal)_/.test(t.id||'')){const id=t.id.slice(t.id.indexOf('_')+1),n=parseInt($('#dn_'+id).value,10),al=fineDa($('#dal_'+id).value,n,$('#du_'+id).value);if(al&&(t.id.startsWith('dn_')||t.id.startsWith('du_')||$('#dn_'+id).value))$('#al_'+id).value=al}};
+  app.onchange=e=>{
+    const t=e.target;
+    if(t.id==='per')per=t.value;
+    else if(t.id==='ricf'){fileRic=t.files[0]||null;errForm='';render()}};
+  onAuthStateChanged(auth,u=>{
+    unsubs.forEach(f=>f());unsubs=[];started=false;mio=null;mioState='';tutte=[];miei=[];
+    if(!u){location.href='index.html';return}
+    uid=u.uid;
+    unsubs.push(onSnapshot(doc(db,'users',uid),sn=>{
+      me=sn.exists()?{id:uid,...sn.data()}:null;
+      if(!me){app.innerHTML=box('Account non abilitato','Chiedi all’admin di abilitare il tuo account.');return}
+      if(started){renderBg();return}
+      started=true;
+      unsubs.push(onSnapshot(doc(db,'app','preparatore'),s=>{prezzo=s.exists()?{importo:num(s.data().importo),istruzioni:s.data().istruzioni||''}:{importo:0,istruzioni:''};renderBg()},()=>{}));
+      if(gest())unsubs.push(onSnapshot(collection(db,COLL),s=>{tutte=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(tutte);renderBg()},()=>{tutte=[];renderBg()}));
+      mioState='load';render();
+      caricaMio().then(ok=>{
+        mioState=ok?'ok':'no';
+        if(ok){
+          if(!gest()){tab='nuova';unsubs.push(onSnapshot(query(collection(db,COLL),where('by','==',uid)),s=>{miei=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(miei);renderBg()},()=>{miei=[];renderBg()}))}}
+        render()})},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')}))})}
