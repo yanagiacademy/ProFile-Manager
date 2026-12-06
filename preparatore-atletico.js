@@ -28,7 +28,7 @@ const PAEV={id:SEC,nome:'Preparatore atletico',fissa:'preparatore'};
 let auth,db,uid=null,me=null,unsubs=[],started=false,tab='';
 let tutte=[],miei=[],prezzo={importo:0,istruzioni:''},mio=null,mioState='',msg='',per='',testo='',fileRic=null,inInvio='',errForm='';
 const aperti=new Set();
-let cpCod='',cpApp=null,cpMsg='',rev=null;const ricFatte=new Set();
+let cpCod='',cpApp=null,cpMsg='',rev=null,paMail={v:'',ok:false,err:''};const ricFatte=new Set();
 
 /* ---------- permessi: admin = scrittura; chi ha lettura vede e basta; chi è atleta collegato richiede la propria scheda ---------- */
 const perm=()=>me?(me.admin?'w':((me.perms||{})[SEC]||'n')):'n';
@@ -60,6 +60,21 @@ function uso(r){
   return ['In uso · '+(gg===0?'scade oggi':gg===1?'ancora 1 giorno':'ancora '+gg+' giorni'),gg<=7?'warn':'ok']}
 const STATO={attesa:['In verifica','warn'],accettata:['Accettata','ok'],rifiutata:['Rifiutata','bad']};
 const errTxt=x=>{const c=x&&x.code||'';return c==='permission-denied'?'Operazione non consentita (controlla i permessi o che le regole Firestore siano pubblicate).':c==='unavailable'?'Connessione assente: riprova tra poco.':(x&&x.message)||'Operazione non riuscita.'};
+
+/* ---------- ponte Mail (Apps Script): avviso all'indirizzo scelto dall'admin a ogni richiesta ---------- */
+async function ponte(a,p={}){
+  let U='';try{U=(await import('./mail-config.js')).MAIL_URL}catch(e){}
+  if(!U||U==='INSERISCI')throw new Error('La Mail non è ancora collegata: compila mail-config.js (vedi ponte-mail.gs).');
+  const t=await auth.currentUser.getIdToken();
+  const r=await fetch(U,{method:'POST',body:JSON.stringify({t,a,...p}),redirect:'follow'});
+  let j;try{j=await r.json()}catch(e){throw new Error('Risposta non valida dal servizio Mail: aggiorna e ridistribuisci ponte-mail.gs.')}
+  if(!j.ok)throw new Error(j.e||'Errore del servizio Mail');
+  return j}
+const avvisaMail=id=>ponte('pa-notifica',{id}).catch(e=>console.warn('Mail al preparatore:',e&&e.message));
+async function caricaMailPA(){
+  if(!me||!me.admin||paMail.ok)return;
+  try{const j=await ponte('pa-email-leggi');paMail={v:j.email||'',ok:true,err:''}}catch(x){paMail={v:'',ok:false,err:x.message||'Non riesco a leggere l’indirizzo.'}}
+  renderBg()}
 
 /* ---------- file a blocchi ---------- */
 async function caricaBlocchi(id,pre,file,say){
@@ -165,7 +180,12 @@ function prezzoHtml(){
   return `<div class="card"><h2 style="margin:0 0 4px">Importo e pagamento</h2><div class="mu">L’atleta vede questo importo quando richiede la scheda. Per una singola scheda puoi cambiarlo dalla sua richiesta.</div>
     <label for="pimp">Importo predefinito della scheda (€)</label><input id="pimp" type="number" min="0" step="0.01" inputmode="decimal" value="${num(prezzo.importo)||''}" style="max-width:160px">
     <label for="pist">Come pagare (IBAN, intestatario, causale)</label><textarea id="pist" style="min-height:90px">${esc(prezzo.istruzioni||'')}</textarea>
-    ${scrive()?`<div class="dact"><button class="btn" data-a="salvaPrezzo">Salva</button></div>`:'<div class="mu">Hai la sola lettura: non puoi modificarlo.</div>'}</div>`}
+    ${scrive()?`<div class="dact"><button class="btn" data-a="salvaPrezzo">Salva</button></div>`:'<div class="mu">Hai la sola lettura: non puoi modificarlo.</div>'}</div>
+    <div class="card" style="margin-top:12px"><h2 style="margin:0 0 4px">Mail per le richieste</h2><div class="mu">A ogni richiesta di scheda inviata da un atleta arriva una mail automatica a questo indirizzo, con i dati, le esigenze e la ricevuta in allegato. Parte dal Gmail dell’ASD.</div>
+    ${me.admin?`<label for="pmail">Indirizzo e-mail</label><input id="pmail" type="email" inputmode="email" autocomplete="off" maxlength="120" value="${esc(paMail.v)}" placeholder="nome@esempio.it">
+      ${paMail.err?`<p class="err" role="alert">${esc(paMail.err)}</p>`:''}
+      <div class="dact"><button class="btn" data-a="salvaMail" ${paMail.ok?'':'disabled'}>Salva indirizzo</button></div><div class="mu">Lascia vuoto e salva per non ricevere più mail.</div>`
+      :`<div class="mu" style="margin-top:6px">L’indirizzo lo imposta l’admin.</div>`}</div>`}
 
 /* ---------- coupon e ricevute ---------- */
 function cpnHtml(){
@@ -227,6 +247,7 @@ async function invia(){
     if(cpDoc&&+cpDoc.max>0)await updateDoc(doc(db,'eventiCoupon',cpApp.id),{usi:(+cpDoc.usi||0)+1});
     if(!senzaRic)await caricaBlocchi(id,'r',fileRic,p=>{inInvio='Caricamento ricevuta '+p+'%';render()});
     await updateDoc(ref,{completa:true});
+    avvisaMail(id);   /* mail automatica all'indirizzo impostato dall'admin (se c'è) */
     testo='';fileRic=null;cpApp=null;cpCod='';cpMsg='';msg='Richiesta inviata. Il preparatore verificherà il pagamento: troverai la scheda in «Le mie schede».';tab='mie'
   }catch(x){console.error(x);errForm='Invio non riuscito: '+errTxt(x);if(id){if(nb)await eliminaBlocchi(id,'r',nb);await deleteDoc(doc(db,COLL,id)).catch(()=>{})}}
   inInvio='';render()}
@@ -240,6 +261,11 @@ async function azione(a,b){
     if(!v.ok){cpMsg=v.motivo;return}
     if(couponEsaurito(d,d.usi)){cpMsg='Questo coupon è esaurito.';return}
     cpApp={id:sn.id,codice:d.codice,tipo:d.tipo,valore:+d.valore||0};cpMsg='';return}
+  if(a==='salvaMail'){
+    const v=$('#pmail').value.trim();
+    if(v&&!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)){msg='L’indirizzo non è valido.';return}
+    const j=await ponte('pa-email-salva',{email:v});paMail={v:j.email||'',ok:true,err:''};
+    msg=paMail.v?'Indirizzo salvato: le nuove richieste arriveranno a '+paMail.v+'.':'Indirizzo tolto: non partiranno più mail.';return}
   if(a==='cpGestisci'){const m=await import('./eventi-esterni.js');m.apriCoupon(db,PAEV,{uid,interni:()=>tutte.filter(r=>r.coupon)});return false}
   if(a==='annulla'){if(!r||!confirm('Annullare la richiesta? La ricevuta caricata verrà eliminata.'))return;await eliminaRichiesta(r);msg='Richiesta annullata.';return}
   if(a==='scarica'&&r){b.disabled=true;try{await scaricaFile(r.id,r.scheda.pre||'s',r.scheda)}finally{b.disabled=false}return}
@@ -315,7 +341,7 @@ if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora c
 else{
   auth=getAuth(initializeApp(firebaseConfig));db=getFirestore(auth.app);
   app.onclick=async e=>{
-    const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;msg='';errForm='';render();return}
+    const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;msg='';errForm='';render();if(tab==='prezzo')caricaMailPA();return}
     const tg=e.target.closest('[data-a="tog"]');
     if(tg){const id=tg.dataset.id,ap=!aperti.has(id);if(ap)aperti.add(id);else aperti.delete(id);tg.setAttribute('aria-expanded',ap);tg.querySelector('.accp').textContent=ap?'−':'+';tg.nextElementSibling.hidden=!ap;return}
     const b=e.target.closest('[data-a]');if(!b||b.disabled)return;

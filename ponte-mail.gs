@@ -2,6 +2,7 @@
    Fa tre cose per la pagina Mail e per le notifiche della suite:
    • legge e risponde alla posta (list / get / att / send / reply), per chi ha il permesso Mail;
    • invia subito le notifiche (n-invia) e le mette in coda per l'ora giusta (n-programma / n-annulla), solo per l'admin;
+   • Preparatore atletico: avvisa per mail l'indirizzo scelto dall'admin a ogni nuova richiesta di scheda (pa-notifica, per ogni utente loggato, solo per le sue richieste) e legge/salva quell'indirizzo (pa-email-leggi / pa-email-salva, solo admin; resta nelle proprietà dello script, non in Firestore);
    • un'attività pianificata (inviaCoda, ogni 30 minuti) spedisce le mail in coda quando arriva il loro momento, anche con la suite chiusa.
    Chi chiama deve avere fatto il login nella suite: il token di Firebase viene controllato qui, la password di Gmail non esce mai.
    Limite di Gmail: circa 100 destinatari al giorno per un account personale (una mail a 3 persone = 3). */
@@ -62,6 +63,11 @@ function azione_(b,u){
   if(a==='url-leggi'){                      /* Timeline: scarica la pagina di un sito esterno (il browser non può: CORS). Solo admin. */
     if(!u.admin)throw new Error('La lettura dei siti esterni è riservata all’admin.');
     return urlLeggi_(b);
+  }
+  if(a==='pa-notifica')return paNotifica_(b,u);                      /* Preparatore atletico: avviso di nuova richiesta (ogni utente loggato) */
+  if(a==='pa-email-leggi'||a==='pa-email-salva'){
+    if(!u.admin)throw new Error('L’indirizzo delle richieste si imposta solo dall’account admin.');
+    return paEmail_(a,b);
   }
   if(a.indexOf('n-')===0){
     if(!u.admin)throw new Error('Le notifiche si gestiscono solo dall’account admin.');
@@ -196,6 +202,8 @@ function inviaCoda(){
 function fsVal_(v){
   if(!v)return '';
   if(v.stringValue!==undefined)return v.stringValue;
+  if(v.timestampValue)return Date.parse(v.timestampValue);
+  if(v.bytesValue!==undefined)return v.bytesValue;
   if(v.integerValue!==undefined)return Number(v.integerValue);
   if(v.doubleValue!==undefined)return Number(v.doubleValue);
   if(v.booleanValue!==undefined)return v.booleanValue;
@@ -235,6 +243,56 @@ function iscrNotifica_(b){
       at=blobs_([{name:String(b.file.name||'bonifico').replace(/[\\/:*?"<>|]/g,' ').slice(0,120),type:/^(image\/|application\/pdf)/.test(String(b.file.type||''))?b.file.type:'application/octet-stream',data:b.file.data}]);
     }
     manda_(EMAIL_ASD,(fid?'Bonifico ricevuto: ':'Nuova iscrizione esterna: ')+(r.assoc||'—')+' – '+(ev.nome||'evento'),t,at);
+  }catch(err){prop.deleteProperty(k);throw err}
+  return {};
+}
+
+/* ---------- Preparatore atletico: mail a ogni richiesta di scheda ---------- */
+/* come fsGet_ ma con il token dell'utente che chiama: le regole di Firestore lasciano leggere all'atleta la sua richiesta */
+function fsGetT_(path,t){
+  var r=UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/'+PROJECT_ID+'/databases/(default)/documents/'+path,{headers:{Authorization:'Bearer '+t},muteHttpExceptions:true});
+  if(r.getResponseCode()!==200){Logger.log('Firestore '+path+' → '+r.getResponseCode()+' '+r.getContentText().slice(0,200));return null}
+  var f=JSON.parse(r.getContentText()).fields||{},o={};Object.keys(f).forEach(function(k){o[k]=fsVal_(f[k])});return o;
+}
+function paEmail_(a,b){
+  var prop=PropertiesService.getScriptProperties();
+  if(a==='pa-email-salva'){
+    var e=String(b.email||'').trim();
+    if(e&&!valida_(e))throw new Error('Indirizzo e-mail non valido.');
+    if(e)prop.setProperty('PA_EMAIL',e);else prop.deleteProperty('PA_EMAIL');
+  }
+  return {email:prop.getProperty('PA_EMAIL')||''};
+}
+function paNotifica_(b,u){
+  var id=String(b.id||'');
+  if(!/^[A-Za-z0-9]{20}$/.test(id))throw new Error('Richiesta non valida.');
+  var prop=PropertiesService.getScriptProperties(),to=prop.getProperty('PA_EMAIL')||'';
+  if(!valida_(to))return {saltata:true};                         /* nessun indirizzo impostato: niente mail */
+  var r=fsGetT_('preparatoreAtletico/'+id,b.t);
+  if(!r)throw new Error('Richiesta non trovata.');
+  if(r.by!==u.uid)throw new Error('Questa richiesta non è tua.');
+  if(r.completa!==true)throw new Error('Richiesta non ancora completa.');
+  if(Date.now()-Number(r.at||0)>2*3600*1000)throw new Error('Richiesta non recente.');
+  var k='PA|'+id;
+  if(prop.getProperty(k))return {gia:true};
+  prop.setProperty(k,String(Date.now()));
+  try{
+    var nome=((r.cognome||'')+' '+(r.nome||'')).trim()||'atleta',imp=Number(r.importo||0),lordo=Number(r.lordo||0);
+    var euro=function(n){return n.toFixed(2).replace('.',',')+' €'};
+    var at=[],ric=r.ricevuta||null,nota='';
+    if(ric&&ric.chunks>0&&Number(ric.size||0)<=8*1024*1024){
+      try{
+        var b64='';
+        for(var i=0;i<Number(ric.chunks);i++){var c=fsGetT_('preparatoreAtletico/'+id+'/chunks/r'+i,b.t);if(!c||!c.data)throw new Error('blocco '+i+' mancante');b64+=c.data}   /* blocchi da 900000 byte (multiplo di 3): le stringhe base64 si possono unire */
+        at=[Utilities.newBlob(Utilities.base64Decode(b64),/^(image\/|application\/pdf)/.test(String(ric.mime||''))?ric.mime:'application/octet-stream',String(ric.nome||'ricevuta').replace(/[\\/:*?"<>|]/g,' ').slice(0,120))];
+      }catch(e2){Logger.log('Ricevuta non allegata: '+e2);nota='La ricevuta non è stata allegata: aprila dall’app. '}
+    }
+    var t='Nuova richiesta di scheda – Preparatore atletico\n\nAtleta: '+nome+'\nMail dell’account: '+(u.email||'—')
+      +'\nImporto: '+(imp>0?euro(imp):'nulla da pagare')+(r.coupon?' (coupon '+r.coupon+(lordo>0?', listino '+euro(lordo):'')+')':'')
+      +'\n\nEsigenze:\n'+(r.richiesta||'—')
+      +'\n\n'+(at.length?'La ricevuta del pagamento è in allegato. ':(ric?nota:'Nessuna ricevuta: importo azzerato dal coupon. '))
+      +'Per verificare e accettare: ProFile Manager → Preparatore atletico → Da verificare.';
+    manda_(to,'Nuova richiesta scheda: '+nome,t,at);
   }catch(err){prop.deleteProperty(k);throw err}
   return {};
 }
