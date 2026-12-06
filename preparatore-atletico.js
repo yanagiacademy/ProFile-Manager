@@ -5,12 +5,16 @@
      app/preparatore                       {importo, istruzioni}  importo predefinito in € e istruzioni per il bonifico (le scrive l'admin)
      preparatoreAtletico/<id>              {atleta, nome, cognome, by, at, richiesta, importo, stato:'attesa'|'accettata'|'rifiutata', motivo,
                                             ricevuta:{nome,size,mime,chunks}, completa, scheda:{nome,size,mime,chunks,pre}, usoDal, usoAl}
-     preparatoreAtletico/<id>/chunks/<pre><n>   contenuto dei file a blocchi (ricevuta: r0, r1…; scheda: s<ts>_0…), max 10 MB a file */
+     preparatoreAtletico/<id>/chunks/<pre><n>   contenuto dei file a blocchi (ricevuta: r0, r1…; scheda: s<ts>_0…), max 10 MB a file
+     eventiCoupon (evento = 'preparatore-atletico')  coupon: gli stessi di Eventi (gratuito, % o €, scadenza, utilizzi massimi), gestiti con la stessa finestra
+     Ricevute: «Emetti ricevuta» usa lo stesso modulo di Eventi (ricevute-evento.js): copia verde in Commercialista → Ricevute ASD, copia blu all'atleta
+     in «Le mie ricevute», dentro la cartella fissa «Ricevute preparatore atletico» (ricCart 'preparatore') */
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDoc,getDocs,serverTimestamp,Bytes,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {saveBlob,guessMime} from "./file-tools.js";
+import {couponOk,couponEsaurito,couponTxt,couponId,normCoupon} from "./eventi-esterni-core.js";
 
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,9 +23,12 @@ function tick(){const d=new Date();$('#clock').textContent=d.toLocaleDateString(
 tick();setInterval(tick,15000);
 
 const COLL='preparatoreAtletico',CH=900000,MAX=10*1024*1024,SEC='preparatore-atletico';
+/* «evento» fittizio: i coupon e le ricevute della scheda usano gli stessi moduli di Eventi; fissa = cartella fissa in Ricevute */
+const PAEV={id:SEC,nome:'Preparatore atletico',fissa:'preparatore'};
 let auth,db,uid=null,me=null,unsubs=[],started=false,tab='';
 let tutte=[],miei=[],prezzo={importo:0,istruzioni:''},mio=null,mioState='',msg='',per='',testo='',fileRic=null,inInvio='',errForm='';
 const aperti=new Set();
+let cpCod='',cpApp=null,cpMsg='',rev=null;const ricFatte=new Set();
 
 /* ---------- permessi: admin = scrittura; chi ha lettura vede e basta; chi è atleta collegato richiede la propria scheda ---------- */
 const perm=()=>me?(me.admin?'w':((me.perms||{})[SEC]||'n')):'n';
@@ -32,6 +39,9 @@ const ms=t=>t&&t.toMillis?t.toMillis():(typeof t==='number'?t:0);
 const quando=m=>m?new Date(m).toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric'}):'';
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace('€','').replace(',','.'));return isFinite(n)&&n>0?Math.round(n*100)/100:0};
 const eur=n=>num(n)?'€ '+num(n).toFixed(2).replace('.',','):'da concordare';
+const eurN=n=>'€ '+(Math.round((+n||0)*100)/100).toFixed(2).replace('.',',');
+/* importo da pagare con il coupon: gratuito → 0; % o € di sconto sul listino */
+const dovutoCp=(lordo,c)=>{if(!c)return lordo;const v=+c.valore||0,x=c.tipo==='gratis'?lordo:c.tipo==='perc'?lordo*Math.min(100,v)/100:c.tipo==='euro'?Math.min(lordo,v):0;return Math.round((lordo-x)*100)/100};
 const nomeDi=o=>((o.cognome||'')+' '+(o.nome||'')).trim()||'Atleta';
 const dim=b=>b>=1048576?(b/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(b/1024))+' KB';
 const pad=n=>String(n).padStart(2,'0');
@@ -95,20 +105,24 @@ const chipUso=r=>{const u=uso(r);return u?`<span class="chip ${u[1]}">${esc(u[0]
 
 /* ---------- lato atleta ---------- */
 function nuovaHtml(){
-  const W=chi(),sel=W.some(c=>c.id===per)?per:((W[0]||{}).id||'');
+  const W=chi(),sel=W.some(c=>c.id===per)?per:((W[0]||{}).id||''),lordo=num(prezzo.importo),due=cpApp?dovutoCp(lordo,cpApp):lordo,senzaRic=!!cpApp&&due<=0;
   return `${msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:''}
     <div class="card"><h2 style="margin:0 0 4px">Richiedi la tua scheda personalizzata</h2>
       <div class="mu">Descrivi le tue esigenze, paga l’importo indicato e allega la ricevuta: il preparatore verifica il pagamento e ti carica la scheda in PDF.</div>
-      <div class="fbox"><b>Importo della scheda: ${esc(eur(prezzo.importo))}</b>${prezzo.istruzioni?`<div class="mu" style="white-space:pre-wrap;margin-top:4px">${esc(prezzo.istruzioni)}</div>`:''}</div>
+      <div class="fbox"><b>Importo della scheda: ${esc(eur(lordo))}</b>${prezzo.istruzioni?`<div class="mu" style="white-space:pre-wrap;margin-top:4px">${esc(prezzo.istruzioni)}</div>`:''}</div>
+      ${cpApp?`<div class="fr"><span>Coupon <b>${esc(cpApp.codice)}</b> · ${esc(couponTxt(cpApp))}</span><button class="btn ghost sm" data-a="cpTogli">Togli</button></div>
+        <div class="fbox"><b>Da pagare: ${esc(eurN(due))}</b>${due<=0?'<div class="mu">Nulla da pagare: la ricevuta non serve.</div>':''}</div>`
+        :`<label for="cpc">Hai un coupon? (facoltativo)</label><div class="fr"><input id="cpc" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(cpCod)}"><button class="btn ghost sm" data-a="cpApplica">Applica</button></div>`}
+      ${cpMsg?`<div class="mu" role="status">${esc(cpMsg)}</div>`:''}
       ${W.length>1?`<label for="per">Per chi è la scheda</label><select id="per">${W.map(c=>`<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.n)}</option>`).join('')}</select>`:`<div class="mu">Scheda per <b>${esc((W[0]||{}).n||'')}</b></div>`}
       <label for="esig">Le tue esigenze</label><textarea id="esig" style="min-height:120px" placeholder="Obiettivo, sport e livello, giorni di allenamento a settimana, attrezzatura disponibile, infortuni o limitazioni…">${esc(testo)}</textarea>
-      <label for="ricf">Ricevuta del pagamento (PDF o foto, max 10 MB)</label><input id="ricf" type="file" accept="application/pdf,image/*">
-      ${fileRic?`<div class="mu">File scelto: <b>${esc(fileRic.name)}</b> (${esc(dim(fileRic.size))})</div>`:''}
+      ${senzaRic?'':`<label for="ricf">Ricevuta del pagamento (PDF o foto, max 10 MB)</label><input id="ricf" type="file" accept="application/pdf,image/*">
+      ${fileRic?`<div class="mu">File scelto: <b>${esc(fileRic.name)}</b> (${esc(dim(fileRic.size))})</div>`:''}`}
       ${errForm?`<p class="err" role="alert">${esc(errForm)}</p>`:''}
       <div class="dact"><button class="btn" data-a="invia" ${inInvio?'disabled':''}>${inInvio?esc(inInvio):'Invia la richiesta'}</button></div></div>`}
 function schedaAtleta(r){
   const s=r.stato,u=chipUso(r);
-  let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd><dt>Importo</dt><dd>${esc(eur(r.importo))}</dd></dl></div>
+  let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd><dt>Importo</dt><dd>${esc(r.coupon?eurN(r.importo):eur(r.importo))}</dd>${r.coupon?`<dt>Coupon</dt><dd>${esc(r.coupon)} · ${esc(couponTxt({tipo:r.cpTipo,valore:r.cpValore}))}</dd>`:''}</dl></div>
     <div class="fbox"><div class="mu">Le tue esigenze</div><div style="white-space:pre-wrap">${esc(r.richiesta)}</div></div>`;
   if(s==='attesa')corpo+=`<div class="mu">Il preparatore sta verificando il pagamento. Riceverai qui la scheda appena è pronta.</div><div class="dact"><button class="btn ghost sm" data-a="annulla" data-id="${esc(r.id)}">Annulla la richiesta</button></div>`;
   else if(s==='rifiutata')corpo+=`<div class="fbox"><b>Richiesta rifiutata</b>${r.motivo?`<div style="white-space:pre-wrap">${esc(r.motivo)}</div>`:''}</div>`;
@@ -134,7 +148,8 @@ function richiestaAdmin(r){
   const s=r.stato;
   let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd></dl></div>
     <div class="fbox"><div class="mu">Esigenze dell’atleta</div><div style="white-space:pre-wrap">${esc(r.richiesta)}</div></div>
-    <div class="fbox"><b>Ricevuta di pagamento</b>${r.ricevuta?` <span class="mu">${esc(r.ricevuta.nome)} · ${esc(dim(r.ricevuta.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaR" data-id="${esc(r.id)}">Apri / scarica la ricevuta</button></div>`:''}</div>
+    ${r.coupon?`<div class="fbox"><b>Coupon ${esc(r.coupon)}</b> · ${esc(couponTxt({tipo:r.cpTipo,valore:r.cpValore}))}<div class="mu">Importo di listino ${esc(eur(r.lordo))} → da pagare ${esc(eurN(r.importo))}</div></div>`:''}
+    <div class="fbox"><b>Ricevuta di pagamento</b>${r.ricevuta?` <span class="mu">${esc(r.ricevuta.nome)} · ${esc(dim(r.ricevuta.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaR" data-id="${esc(r.id)}">Apri / scarica la ricevuta</button></div>`:(r.coupon&&!(num(r.importo)>0)?' <span class="mu">Non serve: il coupon azzera l’importo.</span>':' <span class="mu">Non allegata.</span>')}</div>
     ${scrive()?`<label for="imp_${esc(r.id)}">Importo della scheda (€)</label><div class="fr"><input id="imp_${esc(r.id)}" type="number" min="0" step="0.01" inputmode="decimal" value="${num(r.importo)||''}" style="max-width:150px"><button class="btn ghost sm" data-a="salvaImp" data-id="${esc(r.id)}">Salva importo</button></div>`:`<div class="mu">Importo: <b>${esc(eur(r.importo))}</b></div>`}`;
   if(s==='attesa'&&scrive())corpo+=`<div class="dact"><button class="btn sm" data-a="accetta" data-id="${esc(r.id)}">✔ Pagamento verificato · Accetta</button><button class="btn ghost sm" data-a="rifiuta" data-id="${esc(r.id)}">Rifiuta</button></div>`;
   if(s==='rifiutata')corpo+=`<div class="fbox"><b>Rifiutata</b>${r.motivo?`<div style="white-space:pre-wrap">${esc(r.motivo)}</div>`:''}</div>${scrive()?`<div class="dact"><button class="btn ghost sm" data-a="riattesa" data-id="${esc(r.id)}">Rimetti in verifica</button></div>`:''}`;
@@ -152,29 +167,80 @@ function prezzoHtml(){
     <label for="pist">Come pagare (IBAN, intestatario, causale)</label><textarea id="pist" style="min-height:90px">${esc(prezzo.istruzioni||'')}</textarea>
     ${scrive()?`<div class="dact"><button class="btn" data-a="salvaPrezzo">Salva</button></div>`:'<div class="mu">Hai la sola lettura: non puoi modificarlo.</div>'}</div>`}
 
+/* ---------- coupon e ricevute ---------- */
+function cpnHtml(){
+  const us=richiesteComplete().filter(r=>r.coupon);
+  return `<div class="card"><h2 style="margin:0 0 4px">Coupon</h2><div class="mu">Codici sconto o gratuità per la scheda: gratuito, sconto in % o in €, con scadenza e utilizzi massimi facoltativi (come in Eventi). L’atleta scrive il codice nel modulo di richiesta e l’importo si ricalcola da solo; con un coupon gratuito non serve la ricevuta.</div>
+    ${scrive()?'<div class="dact"><button class="btn" data-a="cpGestisci">Gestisci coupon</button></div>':'<div class="mu" style="margin-top:8px">Hai la sola lettura: non puoi creare coupon.</div>'}</div>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 6px">Richieste con un coupon</h3>${us.length?us.map(r=>`<div class="fr"><span><b>${esc(r.coupon)}</b> · ${esc(couponTxt({tipo:r.cpTipo,valore:r.cpValore}))}</span><span class="mu">${esc(nomeDi(r))} · ${esc(quando(ms(r.at)))}</span></div>`).join(''):'<div class="mu">Nessuna richiesta ha usato un coupon.</div>'}</div>`}
+function ricAdminHtml(){
+  const l=perStato('accettata').filter(r=>num(r.importo)>0);
+  const nota=!scrive()?'':!rev?'Sto collegando il registro delle ricevute…':!rev.pronte()?'Per emettere le ricevute serve l’accesso a Telegram: apri la <a href="chat.html">Chat</a>, accedi e riapri questa pagina.':'';
+  return `<div class="mu" style="margin-bottom:8px">Ricevute delle schede accettate: la copia verde resta all’ASD (Commercialista → Ricevute ASD), la copia blu arriva all’atleta in «Le mie ricevute» e sta nella cartella «Ricevute preparatore atletico» della sezione Ricevute.</div>${nota?`<div class="card" role="status" style="margin-bottom:10px"><div class="mu">${nota}</div></div>`:''}
+    ${l.length?l.map(r=>{const x=rev&&rev.pronte()?rev.di(r.id):null,n=x?x.num:r.ricNum;
+      return `<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(nomeDi(r))}</b><span class="chips">${n?`<span class="chip ok">Ricevuta n. ${esc(n)}</span>`:'<span class="chip warn">Da emettere</span>'}</span></div>
+        <div class="mu">Scheda del ${esc(quando(ms(r.at)))} · ${esc(eurN(r.importo))}</div>
+        <div class="dact">${x?`<button class="btn ghost sm" data-a="apriBlu" data-id="${esc(r.id)}">Copia blu</button><button class="btn ghost sm" data-a="apriAsd" data-id="${esc(r.id)}">Copia ASD</button>`:(!n&&scrive()&&rev&&rev.pronte()?`<button class="btn sm" data-a="emetti" data-id="${esc(r.id)}">Emetti ricevuta</button>`:'')}</div></div>`}).join(''):'<div class="card emp"><b>Nessuna scheda accettata con un importo da ricevere</b></div>'}`}
+function ricAtletaHtml(){
+  const l=mieiOrd().filter(r=>r.stato==='accettata'&&num(r.importo)>0);
+  return `<div class="card" style="margin-bottom:12px"><div class="mu">Dopo aver verificato il pagamento il preparatore emette la ricevuta: la trovi qui sotto e nella sezione «Le mie ricevute».</div><div class="dact"><a class="btn sm" href="ricevute.html" style="text-decoration:none">Apri «Le mie ricevute»</a></div></div>
+    ${l.length?l.map(r=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>Scheda del ${esc(quando(ms(r.at)))} · ${esc(nomeDi(r))}</b><span class="chips">${r.ricNum?`<span class="chip ok">Ricevuta n. ${esc(r.ricNum)}</span>`:'<span class="chip warn">Non ancora emessa</span>'}</span></div><div class="mu">Importo pagato ${esc(eurN(r.importo))}${r.ricData?' · ricevuta del '+esc(fmtD(r.ricData)):''}</div></div>`).join(''):'<div class="card emp"><b>Nessuna ricevuta</b><div class="mu">Compaiono qui le schede accettate per cui hai pagato.</div></div>'}`}
+/* il registro delle ricevute (Telegram) lo legge solo chi può scrivere; il numero emesso si copia sulla richiesta, così l'atleta lo vede */
+async function iniziaRic(){
+  if(rev||!scrive())return;
+  try{
+    const fx=await import('./fsx.js');fx.getFirestore(auth.app);
+    const m=await import('./ricevute-evento.js');
+    rev=m.ricevuteEvento(db,{uid});rev.start(()=>{sincRic();renderBg()});
+    unsubs.push(()=>{if(rev){rev.stop();rev=null}});renderBg()
+  }catch(x){console.warn('Ricevute:',x)}}
+function sincRic(){
+  if(!rev||!rev.pronte()||!scrive())return;
+  tutte.filter(r=>r.completa&&r.stato==='accettata').forEach(r=>{
+    const x=rev.di(r.id);if(!x||String(r.ricNum||'')===String(x.num))return;
+    const k=r.id+':'+x.num;if(ricFatte.has(k))return;ricFatte.add(k);
+    updateDoc(doc(db,COLL,r.id),{ricNum:String(x.num),ricData:x.data||'',ricAt:Date.now()}).catch(e=>{ricFatte.delete(k);console.warn(e)})})}
+
 /* ---------- azioni ---------- */
 const trova=id=>tutte.find(r=>r.id===id)||miei.find(r=>r.id===id);
 async function invia(){
   errForm='';
   const W=chi(),sel=W.some(c=>c.id===per)?per:(W[0]||{}).id,at=sel&&mio.nomi[sel]||{};
+  const lordo=num(prezzo.importo),due=cpApp?dovutoCp(lordo,cpApp):lordo,senzaRic=!!cpApp&&due<=0;
   if(!sel){errForm='Il tuo account non è collegato a un atleta.';return render()}
   if(!testo.trim()){errForm='Descrivi le tue esigenze.';return render()}
-  if(!fileRic){errForm='Allega la ricevuta del pagamento.';return render()}
-  if(fileRic.size>MAX){errForm='La ricevuta supera i 10 MB.';return render()}
+  if(!senzaRic&&!fileRic){errForm='Allega la ricevuta del pagamento.';return render()}
+  if(fileRic&&!senzaRic&&fileRic.size>MAX){errForm='La ricevuta supera i 10 MB.';return render()}
   inInvio='Invio in corso…';render();
-  let id='';
+  let id='',nb=0;
   try{
-    const n=Math.max(1,Math.ceil(fileRic.size/CH));
-    const ref=await addDoc(collection(db,COLL),{atleta:sel,nome:at.nome||'',cognome:at.cognome||'',by:uid,at:serverTimestamp(),richiesta:testo.trim().slice(0,3000),importo:num(prezzo.importo),stato:'attesa',completa:false,ricevuta:{nome:fileRic.name,size:fileRic.size,mime:fileRic.type||'',chunks:n}});
+    let cpDoc=null;
+    if(cpApp){   /* il coupon si ricontrolla al momento dell'invio */
+      const sn=await getDoc(doc(db,'eventiCoupon',cpApp.id));cpDoc=sn.exists()?sn.data():null;
+      const v=couponOk(cpDoc);if(!v.ok)throw new Error(v.motivo);
+      if(couponEsaurito(cpDoc,cpDoc.usi))throw new Error('Questo coupon è esaurito.')}
+    const d={atleta:sel,nome:at.nome||'',cognome:at.cognome||'',by:uid,at:serverTimestamp(),richiesta:testo.trim().slice(0,3000),importo:due,lordo,stato:'attesa',completa:false};
+    if(!senzaRic){nb=Math.max(1,Math.ceil(fileRic.size/CH));d.ricevuta={nome:fileRic.name,size:fileRic.size,mime:fileRic.type||'',chunks:nb}}
+    if(cpDoc){d.coupon=cpDoc.codice;d.cpTipo=cpDoc.tipo;d.cpValore=+cpDoc.valore||0}
+    const ref=await addDoc(collection(db,COLL),d);
     id=ref.id;
-    await caricaBlocchi(id,'r',fileRic,p=>{inInvio='Caricamento ricevuta '+p+'%';render()});
+    if(cpDoc&&+cpDoc.max>0)await updateDoc(doc(db,'eventiCoupon',cpApp.id),{usi:(+cpDoc.usi||0)+1});
+    if(!senzaRic)await caricaBlocchi(id,'r',fileRic,p=>{inInvio='Caricamento ricevuta '+p+'%';render()});
     await updateDoc(ref,{completa:true});
-    testo='';fileRic=null;msg='Richiesta inviata. Il preparatore verificherà il pagamento: troverai la scheda in «Le mie schede».';tab='mie'
-  }catch(x){console.error(x);errForm='Invio non riuscito: '+errTxt(x);if(id){await eliminaBlocchi(id,'r',Math.ceil(fileRic.size/CH));await deleteDoc(doc(db,COLL,id)).catch(()=>{})}}
+    testo='';fileRic=null;cpApp=null;cpCod='';cpMsg='';msg='Richiesta inviata. Il preparatore verificherà il pagamento: troverai la scheda in «Le mie schede».';tab='mie'
+  }catch(x){console.error(x);errForm='Invio non riuscito: '+errTxt(x);if(id){if(nb)await eliminaBlocchi(id,'r',nb);await deleteDoc(doc(db,COLL,id)).catch(()=>{})}}
   inInvio='';render()}
 async function azione(a,b){
   const id=b.dataset.id,r=id&&trova(id);
   if(a==='invia')return invia();
+  if(a==='cpTogli'){cpApp=null;cpMsg='';return}
+  if(a==='cpApplica'){
+    const cod=normCoupon(cpCod);if(cod.length<3){cpMsg='Scrivi il codice del coupon.';return}
+    const sn=await getDoc(doc(db,'eventiCoupon',couponId(PAEV.id,cod))),d=sn.exists()?sn.data():null,v=couponOk(d);
+    if(!v.ok){cpMsg=v.motivo;return}
+    if(couponEsaurito(d,d.usi)){cpMsg='Questo coupon è esaurito.';return}
+    cpApp={id:sn.id,codice:d.codice,tipo:d.tipo,valore:+d.valore||0};cpMsg='';return}
+  if(a==='cpGestisci'){const m=await import('./eventi-esterni.js');m.apriCoupon(db,PAEV,{uid,interni:()=>tutte.filter(r=>r.coupon)});return false}
   if(a==='annulla'){if(!r||!confirm('Annullare la richiesta? La ricevuta caricata verrà eliminata.'))return;await eliminaRichiesta(r);msg='Richiesta annullata.';return}
   if(a==='scarica'&&r){b.disabled=true;try{await scaricaFile(r.id,r.scheda.pre||'s',r.scheda)}finally{b.disabled=false}return}
   if(a==='scaricaS'&&r){b.disabled=true;try{await scaricaFile(r.id,r.scheda.pre||'s',r.scheda)}finally{b.disabled=false}return}
@@ -189,7 +255,12 @@ async function azione(a,b){
     return false}
   if(a==='riattesa'){await updateDoc(doc(db,COLL,id),{stato:'attesa'});msg='Richiesta rimessa in verifica.';tab='attesa';return}
   if(a==='elimina'){if(!confirm('Eliminare definitivamente la richiesta, la ricevuta e la scheda?'))return;await eliminaRichiesta(r);msg='Richiesta eliminata.';return}
-  if(a==='salvaS')return salvaScheda(r,b)}
+  if(a==='salvaS')return salvaScheda(r,b);
+  if(a==='emetti'){
+    if(!rev)return alert('Il registro delle ricevute non è ancora pronto: riprova tra un momento.');
+    rev.emetti({tipo:'int',rid:r.id,ev:PAEV,da:nomeDi(r),cent:Math.round(num(r.importo)*100),per:'Scheda preparatore atletico',email:'',atl:{id:r.atleta,nome:r.nome||'',cognome:r.cognome||''},uid:r.by,evNome:PAEV.nome});
+    return false}
+  if(a==='apriBlu'||a==='apriAsd'){const x=rev&&rev.di(r.id);if(x)rev.apri(x,a==='apriBlu'?'blu':'verde');return false}}
 async function salvaScheda(r,b){
   const f=$('#f_'+r.id).files[0],dal=$('#dal_'+r.id).value,al=$('#al_'+r.id).value;
   if(!dal||!al)return alert('Indica da quando a quando va usata la scheda (oppure la durata).');
@@ -221,16 +292,16 @@ function ripulisci(l){l.filter(r=>!r.completa&&r.by===uid&&ms(r.at)&&Date.now()-
 /* ---------- disegno ---------- */
 function tabs(){
   const M=[];
-  if(gest())M.push(['attesa','Da verificare'],['accettata','Accettate'],['rifiutata','Rifiutate'],['prezzo','Importo e pagamento']);
-  if(mio)M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede']);
+  if(gest())M.push(['attesa','Da verificare'],['accettata','Accettate'],['rifiutata','Rifiutate'],['ric','Ricevute'],['cpn','Coupon'],['prezzo','Importo e pagamento']);
+  if(mio)M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede'],['ricm','Ricevuta']);
   return M}
 function render(){
   const M=tabs();
   if(!M.length){app.innerHTML=mioState==='load'?box('Un momento…','Sto controllando il tuo account.'):box('Nessun accesso','Questa sezione è per gli atleti collegati a un account e per chi la gestisce. Chiedi all’admin.');return}
   if(!M.some(x=>x[0]===tab))tab=M[0][0];
   const cnt={};if(gest()){cnt.attesa=perStato('attesa').length;cnt.accettata=perStato('accettata').filter(r=>!r.scheda).length}
-  const corpo=tab==='nuova'?nuovaHtml():tab==='mie'?mieHtml():tab==='prezzo'?prezzoHtml():faseHtml(tab);
-  const msgBox=(tab==='nuova'||tab==='mie')?'':(msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:'');
+  const corpo=tab==='nuova'?nuovaHtml():tab==='mie'?mieHtml():tab==='ricm'?ricAtletaHtml():tab==='ric'?ricAdminHtml():tab==='cpn'?cpnHtml():tab==='prezzo'?prezzoHtml():faseHtml(tab);
+  const msgBox=(tab==='nuova'||tab==='mie'||tab==='ricm')?'':(msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:'');
   app.innerHTML=`<div class="top"><a class="btn ghost sm" href="index.html" style="text-decoration:none">← Suite</a><span class="who">${esc(me.name||me.email||'')}</span><button class="btn ghost sm" id="out">Esci</button></div>
   <div class="wrap"><div class="hd"><span class="lgbox"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><div class="grow"><h2 style="margin:0">Preparatore atletico</h2><span class="badge">${gest()?(scrive()?'Gestione: lettura e scrittura':'Gestione: sola lettura'):'Nuova scheda'}</span></div></div>
   ${M.length>1?`<div class="dtabs" role="tablist" aria-label="Preparatore atletico">${M.map(([k,l])=>`<button type="button" role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}${cnt[k]?` <span class="n">${cnt[k]}</span>`:''}</button>`).join('')}</div>`:''}
@@ -253,13 +324,14 @@ else{
   app.oninput=e=>{
     const t=e.target;
     if(t.id==='esig')testo=t.value;
+    else if(t.id==='cpc')cpCod=t.value;
     else if(/^(dn|du|dal)_/.test(t.id||'')){const id=t.id.slice(t.id.indexOf('_')+1),n=parseInt($('#dn_'+id).value,10),al=fineDa($('#dal_'+id).value,n,$('#du_'+id).value);if(al&&(t.id.startsWith('dn_')||t.id.startsWith('du_')||$('#dn_'+id).value))$('#al_'+id).value=al}};
   app.onchange=e=>{
     const t=e.target;
     if(t.id==='per')per=t.value;
     else if(t.id==='ricf'){fileRic=t.files[0]||null;errForm='';render()}};
   onAuthStateChanged(auth,u=>{
-    unsubs.forEach(f=>f());unsubs=[];started=false;mio=null;mioState='';tutte=[];miei=[];
+    unsubs.forEach(f=>f());unsubs=[];rev=null;started=false;mio=null;mioState='';tutte=[];miei=[];
     if(!u){location.href='index.html';return}
     uid=u.uid;
     unsubs.push(onSnapshot(doc(db,'users',uid),sn=>{
@@ -268,7 +340,8 @@ else{
       if(started){renderBg();return}
       started=true;
       unsubs.push(onSnapshot(doc(db,'app','preparatore'),s=>{prezzo=s.exists()?{importo:num(s.data().importo),istruzioni:s.data().istruzioni||''}:{importo:0,istruzioni:''};renderBg()},()=>{}));
-      if(gest())unsubs.push(onSnapshot(collection(db,COLL),s=>{tutte=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(tutte);renderBg()},()=>{tutte=[];renderBg()}));
+      if(gest())unsubs.push(onSnapshot(collection(db,COLL),s=>{tutte=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(tutte);sincRic();renderBg()},()=>{tutte=[];renderBg()}));
+      iniziaRic();
       mioState='load';render();
       caricaMio().then(ok=>{
         mioState=ok?'ok':'no';

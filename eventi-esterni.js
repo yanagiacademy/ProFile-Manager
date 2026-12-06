@@ -292,7 +292,7 @@ export function apriCoupon(db,ev,{uid,interni=()=>[],dest=null}){
   const M=modal('Coupon · '+ev.nome,()=>S.stop());
   const S=live(db,ev.id,{reg:true,cpn:true},disegna);
   const q=s=>M.body.querySelector(s),say=(t,ko)=>{const e=q('#cpe');if(e){e.textContent=t||'';e.className=ko?'err':'mu'}};
-  M.body.innerHTML=`<p class="mu" style="margin:6px 0">Gli atleti scrivono il codice nella sezione «Pagamento» dell’evento; gli esterni nel modulo del link. L’importo si ricalcola da solo. Gratuito = nulla da pagare (la conferma resta tua).</p>
+  M.body.innerHTML=`<p class="mu" style="margin:6px 0">${ev.fissa?'Gli atleti scrivono il codice nel modulo di richiesta della scheda.':'Gli atleti scrivono il codice nella sezione «Pagamento» dell’evento; gli esterni nel modulo del link.'} L’importo si ricalcola da solo. Gratuito = nulla da pagare (la conferma resta tua).</p>
     <div id="lst"></div>
     <fieldset><legend id="cpl">Nuovo coupon</legend>
       <label for="cpc">Codice</label><div class="fr"><input id="cpc" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn ghost sm" data-a="gen" type="button">Genera</button></div>

@@ -86,10 +86,10 @@ function canWrite(){
 const ricList=()=>items.filter(i=>i.ricAtl&&!i.archiviatoIl).sort(cmp);
 /* cartelle per evento (lettera A, B, …): dentro, le ricevute si numerano 1A, 2A, 3A… */
 const cartelle=()=>items.filter(isCartella).sort((a,b)=>indiceLettera(a.ricLettera)-indiceLettera(b.ricLettera));
-/* cartelle fisse: «Ricevute ordinarie» (tutte quelle che non derivano da eventi né da ordini, comprese le vecchie senza cartella) e «Ricevute ordini» */
-const FISSE=[{id:'ordinarie',title:'Ricevute ordinarie',fissa:1,info:'Le ricevute che non derivano da eventi né da ordini.'},{id:'ordini',title:'Ricevute ordini',fissa:1,info:'Le ricevute degli ordini.'}];
+/* cartelle fisse: «Ricevute ordinarie» (tutte quelle che non derivano da eventi, ordini o schede del preparatore atletico, comprese le vecchie senza cartella) e «Ricevute ordini» */
+const FISSE=[{id:'ordinarie',title:'Ricevute ordinarie',fissa:1,info:'Le ricevute che non derivano da eventi né da ordini.'},{id:'ordini',title:'Ricevute ordini',fissa:1,info:'Le ricevute degli ordini.'},{id:'preparatore',title:'Ricevute preparatore atletico',fissa:1,info:'Le ricevute delle schede del preparatore atletico.'}];
 /* in quale cartella sta una ricevuta: quella scelta; se derivata da un evento senza cartella resta fuori da ogni cartella (''); altrimenti Ricevute ordinarie */
-const cartOf=r=>{if(r.ricCart==='ordini'||r.ricCart==='ordinarie')return r.ricCart;if(r.ricCart&&cartelle().some(c=>c.id===r.ricCart))return r.ricCart;if(r.ordId)return 'ordini';return r.evId?'':'ordinarie'};
+const cartOf=r=>{if(r.ricCart==='ordini'||r.ricCart==='ordinarie'||r.ricCart==='preparatore')return r.ricCart;if(r.paId)return 'preparatore';if(r.ricCart&&cartelle().some(c=>c.id===r.ricCart))return r.ricCart;if(r.ordId)return 'ordini';return r.evId?'':'ordinarie'};
 const dentro=r=>q.trim()?true:(fCart?cartOf(r)===fCart:cartOf(r)==='');       /* con una ricerca in corso si cerca in tutte le cartelle */
 const proposta=cid=>{const c=cartelle().find(x=>x.id===cid);return c?numeroSuccessivo(c.ricLettera,items.filter(x=>x.ricCart===cid).map(x=>x.ricNum)):''};
 function cartHtml(all){

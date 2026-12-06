@@ -161,10 +161,12 @@ service cloud.firestore {
     match /eventiCoupon/{id} {
       allow get: if true;
       /* gli atleti leggono solo i coupon assegnati a loro (perUid) o a tutti (perTutti): eventi.js li cerca con due interrogazioni */
-      allow list: if evScrive() || (hasAccount() && (resource.data.perTutti == true || request.auth.uid in resource.data.perUid));
-      allow create, delete: if evScrive();
+      allow list: if evScrive() || (resource.data.evento == 'preparatore-atletico' && paVede()) || (hasAccount() && (resource.data.perTutti == true || request.auth.uid in resource.data.perUid));
+      /* i coupon del Preparatore atletico (evento = 'preparatore-atletico') li gestisce anche chi ha la scrittura su quella scheda */
+      allow create: if evScrive() || (request.resource.data.evento == 'preparatore-atletico' && paAdmin());
+      allow delete: if evScrive() || (resource.data.evento == 'preparatore-atletico' && paAdmin());
       /* chi si iscrive con un coupon a utilizzi limitati può solo alzare di 1 il contatore «usi», e solo entro il limite «max» */
-      allow update: if evScrive()
+      allow update: if evScrive() || (resource.data.evento == 'preparatore-atletico' && paAdmin())
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usi'])
             && request.resource.data.usi == resource.data.get('usi', 0) + 1
             && resource.data.get('max', 0) > 0
@@ -368,10 +370,12 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.stato == 'attesa'
         && request.resource.data.completa == false
-        && request.resource.data.keys().hasOnly(['atleta', 'nome', 'cognome', 'by', 'at', 'richiesta', 'importo', 'stato', 'completa', 'ricevuta'])
+        && request.resource.data.keys().hasOnly(['atleta', 'nome', 'cognome', 'by', 'at', 'richiesta', 'importo', 'stato', 'completa', 'ricevuta', 'lordo', 'coupon', 'cpTipo', 'cpValore'])
         && request.resource.data.richiesta is string && request.resource.data.richiesta.size() > 0 && request.resource.data.richiesta.size() <= 3000
-        && request.resource.data.importo is number
-        && request.resource.data.ricevuta.size > 0 && request.resource.data.ricevuta.size <= 10485760;
+        && request.resource.data.importo is number && request.resource.data.get('lordo', 0) is number
+        /* la ricevuta è obbligatoria, tranne quando un coupon azzera l'importo */
+        && ((request.resource.data.importo == 0 && !('ricevuta' in request.resource.data.keys()))
+            || (request.resource.data.get('ricevuta', {}).get('size', 0) > 0 && request.resource.data.ricevuta['size'] <= 10485760));
       /* l'atleta può solo completare il caricamento della ricevuta (completa → true); tutto il resto lo decide chi ha la scrittura */
       allow update: if paAdmin() || (signedIn() && resource.data.by == request.auth.uid
         && resource.data.completa == false && request.resource.data.completa == true

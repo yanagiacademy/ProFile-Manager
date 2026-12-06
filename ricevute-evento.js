@@ -154,7 +154,7 @@ export function ricevuteEvento(db,{uid}){
             const pb=await pdfDaCanvas(await disegna(rec,'blu')),f=new File([pb],nomeFile(rec,'')+'.pdf',{type:'application/pdf'});
             const cau=String(d.per).replace(/\s+/g,' ').slice(0,120),v={ricAtl:o.atl.id,nome:o.atl.nome,cognome:o.atl.cognome,ricData:d.data,importo:d.cent/100,causale:cau,ricNum:String(d.num),metodo:'Bonifico',asdId:ref.id};
             v.note=[(o.atl.cognome+' '+o.atl.nome).trim(),cau,euro(d.cent),'n. '+d.num].filter(Boolean).join(' · ');
-            const cart=cartDi(o.ev),bid=await ricArch().save(f,{...v,ricTs:Date.now(),ricCart:cart?cart.id:'',evId:o.ev.id,ricUid:o.uid||'',fb:true},p=>{er.textContent='Invio della copia blu: '+p+'%'});
+            const cart=cartDi(o.ev),bid=await ricArch().save(f,{...v,ricTs:Date.now(),ricCart:cart?cart.id:(o.ev.fissa||''),...(o.ev.fissa?{paId:o.rid}:{}),evId:o.ev.id,ricUid:o.uid||'',fb:true},p=>{er.textContent='Invio della copia blu: '+p+'%'});
             await updateDoc(doc(col,ref.id),{bluId:bid}).catch(x=>console.warn(x));
             msg+=' Copia blu inviata all’atleta (la trova in «Le mie ricevute»).'}
           catch(e){console.error(e);msg+=' La copia blu NON è arrivata all’atleta ('+ricArch().errText(e)+'): puoi aprirla e scaricarla da «Copia blu».'}}
