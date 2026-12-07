@@ -19,6 +19,11 @@ Barra di ricerca in alto che filtra tutte le sezioni. Data e ora in basso a dest
 - Chat: FUNZIONA, compreso l'inserimento del numero con prefisso (+39) e il pulsante Continua.
 - Firestore: regole aggiornate PUBBLICATE (compresa /app/{id} per il promemoria di tutte le pagine).
 
+## NOVITÀ (06/12, 3) – PREPARATORE ATLETICO: «SOLO DATI UTENTE» PUÒ RICHIEDERE LA SCHEDA
+- PROBLEMA: con il permesso «Solo dati utente» la pagina mostrava «Nessun accesso» a chi non ha un atleta collegato (stessa email in Atleti), e quindi non si poteva richiedere la scheda. ORA, come in Ordini: l'atleta collegato sceglie per chi è la scheda; l'account «Solo dati utente» NON collegato scrive a mano il nome e cognome di chi userà la scheda (proposto: il nome dell'account). La richiesta resta legata all'account (campo by, atleta vuoto) e l'utente la ritrova in «Le mie schede» e «Ricevuta».
+- REGOLE FIRESTORE (da ripubblicare!): la creazione di una richiesta con atleta vuoto è ammessa solo a chi ha «Solo dati utente» sulla scheda (level 'u'). Senza ripubblicare, l'invio da un account non collegato dà «Operazione non consentita».
+- File: preparatore-atletico.js, firestore.rules, RESOCONTO.md. Numeri di versione NON aggiornati. Provato in Chromium headless (account «Solo dati utente» senza atleta: modulo, invio, richiesta in verifica).
+
 ## NOVITÀ (06/12, 2) – PREPARATORE ATLETICO: MAIL AUTOMATICA A OGNI RICHIESTA
 - IMPOSTAZIONE: «Importo e pagamento» → riquadro «Mail per le richieste» (solo account admin): si scrive l'indirizzo e si preme «Salva indirizzo»; vuoto + salva = nessuna mail. L'indirizzo NON sta in Firestore ma nelle proprietà dello script Apps Script (così gli atleti non possono leggerlo).
 - COME PARTE: quando l'atleta finisce di inviare la richiesta (ricevuta caricata), la pagina chiama il ponte Mail (azione pa-notifica) e la mail parte dal Gmail dell'ASD verso l'indirizzo impostato: atleta, mail del suo account, importo (con coupon e listino), esigenze e RICEVUTA IN ALLEGATO (se manca l'allegato lo dice). Una sola mail per richiesta (anche se la pagina riprova); lo script controlla che la richiesta sia dell'utente che chiama, completa e recente (2 ore). Se l'indirizzo non è impostato o la Mail non è collegata, la richiesta funziona lo stesso, senza mail.

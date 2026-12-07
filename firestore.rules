@@ -366,7 +366,9 @@ service cloud.firestore {
     }
     match /preparatoreAtletico/{id} {
       allow read: if paVede() || (signedIn() && (resource.data.by == request.auth.uid || mioAtleta(resource.data.atleta)));
-      allow create: if signedIn() && mioAtleta(request.resource.data.atleta)
+      /* atleta collegato all'account (stessa email di Atleti) oppure, con «Solo dati utente», un account non collegato: atleta vuoto e nome scritto a mano */
+      allow create: if signedIn() && (mioAtleta(request.resource.data.atleta)
+            || (request.resource.data.atleta == '' && hasAccount() && level('preparatore-atletico') == 'u'))
         && request.resource.data.by == request.auth.uid
         && request.resource.data.stato == 'attesa'
         && request.resource.data.completa == false

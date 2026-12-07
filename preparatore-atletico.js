@@ -28,11 +28,14 @@ const PAEV={id:SEC,nome:'Preparatore atletico',fissa:'preparatore'};
 let auth,db,uid=null,me=null,unsubs=[],started=false,tab='';
 let tutte=[],miei=[],prezzo={importo:0,istruzioni:''},mio=null,mioState='',msg='',per='',testo='',fileRic=null,inInvio='',errForm='';
 const aperti=new Set();
-let cpCod='',cpApp=null,cpMsg='',rev=null,paMail={v:'',ok:false,err:''};const ricFatte=new Set();
+let cpCod='',cpApp=null,cpMsg='',rev=null,paMail={v:'',ok:false,err:''},pNome='';const ricFatte=new Set();
 
 /* ---------- permessi: admin = scrittura; chi ha lettura vede e basta; chi è atleta collegato richiede la propria scheda ---------- */
 const perm=()=>me?(me.admin?'w':((me.perms||{})[SEC]||'n')):'n';
 const gest=()=>perm()==='r'||perm()==='w',scrive=()=>perm()==='w';
+/* «Solo dati utente» senza atleta collegato: può comunque richiedere la scheda, scrivendo il nome a mano (come in Ordini) */
+const soloU=()=>perm()==='u';
+const puoRichiedere=()=>!!mio||soloU();
 
 /* ---------- utilità ---------- */
 const ms=t=>t&&t.toMillis?t.toMillis():(typeof t==='number'?t:0);
@@ -129,7 +132,7 @@ function nuovaHtml(){
         <div class="fbox"><b>Da pagare: ${esc(eurN(due))}</b>${due<=0?'<div class="mu">Nulla da pagare: la ricevuta non serve.</div>':''}</div>`
         :`<label for="cpc">Hai un coupon? (facoltativo)</label><div class="fr"><input id="cpc" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(cpCod)}"><button class="btn ghost sm" data-a="cpApplica">Applica</button></div>`}
       ${cpMsg?`<div class="mu" role="status">${esc(cpMsg)}</div>`:''}
-      ${W.length>1?`<label for="per">Per chi è la scheda</label><select id="per">${W.map(c=>`<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.n)}</option>`).join('')}</select>`:`<div class="mu">Scheda per <b>${esc((W[0]||{}).n||'')}</b></div>`}
+      ${!mio?`<label for="pnome">Nome e cognome di chi userà la scheda</label><input id="pnome" type="text" maxlength="80" autocomplete="name" value="${esc(pNome||(me&&me.name)||'')}">`:W.length>1?`<label for="per">Per chi è la scheda</label><select id="per">${W.map(c=>`<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.n)}</option>`).join('')}</select>`:`<div class="mu">Scheda per <b>${esc((W[0]||{}).n||'')}</b></div>`}
       <label for="esig">Le tue esigenze</label><textarea id="esig" style="min-height:120px" placeholder="Obiettivo, sport e livello, giorni di allenamento a settimana, attrezzatura disponibile, infortuni o limitazioni…">${esc(testo)}</textarea>
       ${senzaRic?'':`<label for="ricf">Ricevuta del pagamento (PDF o foto, max 10 MB)</label><input id="ricf" type="file" accept="application/pdf,image/*">
       ${fileRic?`<div class="mu">File scelto: <b>${esc(fileRic.name)}</b> (${esc(dim(fileRic.size))})</div>`:''}`}
@@ -225,9 +228,10 @@ function sincRic(){
 const trova=id=>tutte.find(r=>r.id===id)||miei.find(r=>r.id===id);
 async function invia(){
   errForm='';
-  const W=chi(),sel=W.some(c=>c.id===per)?per:(W[0]||{}).id,at=sel&&mio.nomi[sel]||{};
+  const W=chi(),sel=mio?(W.some(c=>c.id===per)?per:(W[0]||{}).id):'',at=mio?(sel&&mio.nomi[sel]||{}):{nome:(pNome||(me&&me.name)||'').trim().slice(0,80),cognome:''};
   const lordo=num(prezzo.importo),due=cpApp?dovutoCp(lordo,cpApp):lordo,senzaRic=!!cpApp&&due<=0;
-  if(!sel){errForm='Il tuo account non è collegato a un atleta.';return render()}
+  if(mio&&!sel){errForm='Il tuo account non è collegato a un atleta.';return render()}
+  if(!mio&&!at.nome){errForm='Scrivi il nome di chi userà la scheda.';return render()}
   if(!testo.trim()){errForm='Descrivi le tue esigenze.';return render()}
   if(!senzaRic&&!fileRic){errForm='Allega la ricevuta del pagamento.';return render()}
   if(fileRic&&!senzaRic&&fileRic.size>MAX){errForm='La ricevuta supera i 10 MB.';return render()}
@@ -319,7 +323,7 @@ function ripulisci(l){l.filter(r=>!r.completa&&r.by===uid&&ms(r.at)&&Date.now()-
 function tabs(){
   const M=[];
   if(gest())M.push(['attesa','Da verificare'],['accettata','Accettate'],['rifiutata','Rifiutate'],['ric','Ricevute'],['cpn','Coupon'],['prezzo','Importo e pagamento']);
-  if(mio)M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede'],['ricm','Ricevuta']);
+  if(puoRichiedere())M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede'],['ricm','Ricevuta']);
   return M}
 function render(){
   const M=tabs();
@@ -351,6 +355,7 @@ else{
     const t=e.target;
     if(t.id==='esig')testo=t.value;
     else if(t.id==='cpc')cpCod=t.value;
+    else if(t.id==='pnome')pNome=t.value;
     else if(/^(dn|du|dal)_/.test(t.id||'')){const id=t.id.slice(t.id.indexOf('_')+1),n=parseInt($('#dn_'+id).value,10),al=fineDa($('#dal_'+id).value,n,$('#du_'+id).value);if(al&&(t.id.startsWith('dn_')||t.id.startsWith('du_')||$('#dn_'+id).value))$('#al_'+id).value=al}};
   app.onchange=e=>{
     const t=e.target;
@@ -371,6 +376,5 @@ else{
       mioState='load';render();
       caricaMio().then(ok=>{
         mioState=ok?'ok':'no';
-        if(ok){
-          if(!gest()){tab='nuova';unsubs.push(onSnapshot(query(collection(db,COLL),where('by','==',uid)),s=>{miei=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(miei);renderBg()},()=>{miei=[];renderBg()}))}}
+        if(puoRichiedere()&&!gest()){tab='nuova';unsubs.push(onSnapshot(query(collection(db,COLL),where('by','==',uid)),s=>{miei=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(miei);renderBg()},()=>{miei=[];renderBg()}))}
         render()})},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')}))})}
