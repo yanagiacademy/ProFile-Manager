@@ -336,11 +336,14 @@ service cloud.firestore {
     /* Ricevute dei pagamenti (sections/ricevute, una ricevuta = un file con ricAtl = id dell'atleta). Chi ha Ricevute in lettura/scrittura (admin, commercialista)
        usa le regole generiche qui sotto; chi scrive carica, modifica ed elimina. L'atleta collegato alla sua email legge SOLO le ricevute con ricAtl uguale a una
        sua scheda (e i blocchi del relativo file) e non scrive mai: deve interrogare con where('ricAtl', '==', suo id). L'account di un atleta deve avere «Solo dati utente» su Ricevute (o nessuna spunta). */
+    /* Legge anche chi ha richiesto/pagato con il proprio account (ricUid = uid, scritto da Eventi e Preparatore atletico): serve a chi non ha un atleta collegato (es. «Solo dati utente»),
+       che deve interrogare con where('ricUid', '==', suo uid). */
     match /sections/ricevute/items/{id} {
-      allow read: if mioAtleta(resource.data.ricAtl);
+      allow read: if mioAtleta(resource.data.ricAtl) || (signedIn() && resource.data.get('ricUid', '') == request.auth.uid);
     }
     match /sections/ricevute/items/{id}/chunks/{n} {
-      allow read: if mioAtleta(get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.ricAtl);
+      allow read: if mioAtleta(get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.ricAtl)
+        || (signedIn() && get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.get('ricUid', '') == request.auth.uid);
     }
 
     /* Elenco minimo per chi carica le ricevute: solo nome e cognome degli atleti (la scrive l'admin dalla scheda Atleti o chi ha la scrittura su Atleti).

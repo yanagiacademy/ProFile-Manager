@@ -28,7 +28,7 @@ const PAEV={id:SEC,nome:'Preparatore atletico',fissa:'preparatore'};
 let auth,db,uid=null,me=null,unsubs=[],started=false,tab='';
 let tutte=[],miei=[],prezzo={importo:0,istruzioni:''},mio=null,mioState='',msg='',per='',testo='',fileRic=null,inInvio='',errForm='';
 const aperti=new Set();
-let cpCod='',cpApp=null,cpMsg='',rev=null,paMail={v:'',ok:false,err:''},pNome='';const ricFatte=new Set();
+let cpCod='',cpApp=null,cpMsg='',rev=null,paMail={v:'',ok:false,err:''},pNome='',mieRic=[],mieRicOk=false,mieRicErr='';const ricFatte=new Set();
 
 /* ---------- permessi: admin = scrittura; chi ha lettura vede e basta; chi è atleta collegato richiede la propria scheda ---------- */
 const perm=()=>me?(me.admin?'w':((me.perms||{})[SEC]||'n')):'n';
@@ -207,6 +207,23 @@ function prezzoHtml(){
       <div class="dact"><button class="btn" data-a="salvaMail" ${paMail.ok?'':'disabled'}>Salva indirizzo</button></div><div class="mu">Lascia vuoto e salva per non ricevere più mail.</div>`
       :`<div class="mu" style="margin-top:6px">L’indirizzo lo imposta l’admin.</div>`}</div>`}
 
+/* ---------- le ricevute dell'account (sections/ricevute con ricUid = suo uid): valgono anche per chi non ha un atleta collegato ---------- */
+async function caricaMieRic(){
+  try{
+    const sn=await getDocs(query(collection(db,'sections','ricevute','items'),where('ricUid','==',uid)));
+    mieRic=sn.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.paId&&!x.archiviatoIl).sort((a,b)=>(+b.ricTs||0)-(+a.ricTs||0));mieRicErr=''
+  }catch(x){console.error(x);mieRic=[];mieRicErr=x&&x.code==='permission-denied'?'Non ho il permesso di leggere le ricevute: l’admin deve ripubblicare le regole di Firestore (file firestore.rules).':'Non riesco a leggere le ricevute. Controlla la connessione e riprova.'}
+  mieRicOk=true;renderBg()}
+async function apriFileRic(r,scarica){
+  try{
+    const sn=await getDocs(collection(db,'sections','ricevute','items',r.id,'chunks'));
+    const parti=sn.docs.map(d=>({i:d.data().i,b:d.data().data.toUint8Array()})).sort((a,b)=>a.i-b.i).map(x=>x.b);
+    if(!parti.length)throw new Error('EMPTY');
+    const blob=new Blob(parti,{type:guessMime(r.title,r.mime)});
+    if(scarica)saveBlob(blob,r.title||'ricevuta');
+    else{const u=URL.createObjectURL(blob);window.open(u,'_blank');setTimeout(()=>URL.revokeObjectURL(u),6e4)}
+  }catch(x){console.error(x);alert('Impossibile aprire il file. Controlla la connessione e riprova.')}}
+
 /* ---------- coupon e ricevute ---------- */
 function cpnHtml(){
   const us=richiesteComplete().filter(r=>r.coupon);
@@ -224,7 +241,14 @@ function ricAdminHtml(){
 function ricAtletaHtml(){
   const l=mieiOrd().filter(r=>r.stato==='accettata'&&num(r.importo)>0);
   return `<div class="card" style="margin-bottom:12px"><div class="mu">Dopo aver verificato il pagamento il preparatore emette la ricevuta: la trovi qui sotto e nella sezione «Le mie ricevute».</div><div class="dact"><a class="btn sm" href="ricevute.html" style="text-decoration:none">Apri «Le mie ricevute»</a></div></div>
-    ${l.length?l.map(r=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>Scheda del ${esc(quando(ms(r.at)))} · ${esc(nomeDi(r))}</b><span class="chips">${r.ricNum?`<span class="chip ok">Ricevuta n. ${esc(r.ricNum)}</span>`:'<span class="chip warn">Non ancora emessa</span>'}</span></div><div class="mu">Importo pagato ${esc(eurN(r.importo))}${r.ricData?' · ricevuta del '+esc(fmtD(r.ricData)):''}</div></div>`).join(''):'<div class="card emp"><b>Nessuna ricevuta</b><div class="mu">Compaiono qui le schede accettate per cui hai pagato.</div></div>'}`}
+    ${l.length?l.map(r=>{const mie=mieRic.filter(x=>x.paId===r.id&&x.ricNum);
+      return `<div class="card" style="margin-bottom:10px"><div class="fr"><b>Scheda del ${esc(quando(ms(r.at)))} · ${esc(nomeDi(r))}</b><span class="chips">${r.ricNum?`<span class="chip ok">Ricevuta n. ${esc(r.ricNum)}</span>`:'<span class="chip warn">Non ancora emessa</span>'}</span></div><div class="mu">Importo pagato ${esc(eurN(r.importo))}${r.ricData?' · ricevuta del '+esc(fmtD(r.ricData)):''}</div>
+        ${r.ricNum&&mieRicOk&&!mie.length&&!mieRicErr?'<div class="mu" style="margin-top:6px">La ricevuta è stata emessa ma il file non è ancora arrivato qui: chiedi al preparatore di riaprirla da «Ricevute» e riprova con «Aggiorna».</div>':''}</div>`}).join(''):'<div class="card emp"><b>Nessuna scheda accettata</b><div class="mu">Compaiono qui le schede accettate per cui hai pagato.</div></div>'}
+    <h3 style="margin:16px 0 6px">I tuoi file di ricevuta</h3>
+    ${mieRicErr?`<div class="card" role="alert"><div class="mu">${esc(mieRicErr)}</div></div>`:''}
+    ${mieRic.length?mieRic.map(x=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(x.causale||'Ricevuta')}</b>${typeof x.importo==='number'?`<span class="chip ok">${esc(eurN(x.importo))}</span>`:''}</div><div class="mu">${esc([fmtD(x.ricData),x.ricNum&&'n. '+x.ricNum,x.metodo].filter(Boolean).join(' · '))}</div>
+      ${x.chunks?`<div class="fr"><button class="btn sm" data-a="mrD" data-id="${esc(x.id)}">Scarica</button><button class="btn ghost sm" data-a="mrA" data-id="${esc(x.id)}">Apri</button></div>`:'<div class="mu" style="margin-top:6px">Il file non è disponibile online: chiedi di ricaricarlo.</div>'}</div>`).join(''):`<div class="card emp"><div class="mu">${mieRicOk?'Nessun file di ricevuta ancora disponibile.':'Carico le ricevute…'}</div></div>`}
+    <div class="dact"><button class="btn ghost sm" data-a="mrAgg">Aggiorna</button></div>`}
 /* il registro delle ricevute (Telegram) lo legge solo chi può scrivere; il numero emesso si copia sulla richiesta, così l'atleta lo vede */
 async function iniziaRic(){
   if(rev||!scrive())return;
@@ -276,6 +300,8 @@ async function azione(a,b){
   const id=b.dataset.id,r=id&&trova(id);
   if(a==='invia')return invia();
   if(a==='cpTogli'){cpApp=null;cpMsg='';return}
+  if(a==='mrAgg'){mieRicOk=false;await caricaMieRic();return false}
+  if(a==='mrD'||a==='mrA'){const x=mieRic.find(y=>y.id===b.dataset.id);if(x)await apriFileRic(x,a==='mrD');return false}
   if(a==='cpApplica'){
     const cod=normCoupon(cpCod);if(cod.length<3){cpMsg='Scrivi il codice del coupon.';return}
     const sn=await getDoc(doc(db,'eventiCoupon',couponId(PAEV.id,cod))),d=sn.exists()?sn.data():null,v=couponOk(d);
@@ -367,7 +393,7 @@ if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora c
 else{
   auth=getAuth(initializeApp(firebaseConfig));db=getFirestore(auth.app);
   app.onclick=async e=>{
-    const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;msg='';errForm='';render();if(tab==='prezzo')caricaMailPA();return}
+    const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;msg='';errForm='';render();if(tab==='prezzo')caricaMailPA();if(tab==='ricm')caricaMieRic();return}
     const tg=e.target.closest('[data-a="tog"]');
     if(tg){const id=tg.dataset.id,ap=!aperti.has(id);if(ap)aperti.add(id);else aperti.delete(id);tg.setAttribute('aria-expanded',ap);tg.querySelector('.accp').textContent=ap?'−':'+';tg.nextElementSibling.hidden=!ap;return}
     const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
@@ -398,5 +424,6 @@ else{
       mioState='load';render();
       caricaMio().then(ok=>{
         mioState=ok?'ok':'no';
+        if(puoRichiedere())caricaMieRic();
         if(puoRichiedere()&&!gest()){tab='nuova';unsubs.push(onSnapshot(query(collection(db,COLL),where('by','==',uid)),s=>{miei=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(miei);renderBg()},()=>{miei=[];renderBg()}))}
         render()})},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')}))})}
