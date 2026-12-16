@@ -93,7 +93,9 @@ export function ricevuteEvento(db,{uid}){
       const M=modal('Emetti ricevuta · '+(o.da||''));
       let firma=prossimaFirma(firmaUlt()),T=0,busy=false;
       const est=o.tipo==='est';
-      M.body.innerHTML=`<p class="mu" style="margin:6px 0">Ricevuta a modulo, in continuità con quelle già emesse (Commercialista → Ricevute ASD). Si salva la copia verde per l’ASD${o.atl?' e la copia blu arriva all’atleta in «Le mie ricevute»':est&&o.email?' e puoi inviare la copia blu all’associazione per e-mail':''}.</p>
+      /* la copia blu va SEMPRE nella sezione Ricevute: interni con atleta collegato → l'atleta; interni senza atleta → id dell'account (ut-<uid>); esterni → id dell'iscrizione (est-<id>) */
+      const atlR=o.atl||(est?{id:'est-'+o.rid,nome:'',cognome:o.da||''}:(o.uid?{id:'ut-'+o.uid,nome:'',cognome:o.da||''}:null));
+      M.body.innerHTML=`<p class="mu" style="margin:6px 0">Ricevuta a modulo, in continuità con quelle già emesse (Commercialista → Ricevute ASD). Si salva la copia verde per l’ASD e la copia blu nella sezione Ricevute${o.atl?' (l’atleta la trova in «Le mie ricevute»)':''}${est&&o.email?'; puoi anche inviarla all’associazione per e-mail':''}.</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="rv-n">N. ricevuta</label><input id="rv-n" type="text" autocomplete="off" maxlength="40" value="${esc(prossimoNum(o.ev))}"></div>
           <div><label for="rv-d">Data</label><input id="rv-d" type="date" value="${oggi()}"></div></div>
         <label for="rv-da">Ricevuto da</label><input id="rv-da" type="text" autocomplete="off" maxlength="80" value="${esc(o.da||'')}">
@@ -129,7 +131,7 @@ export function ricevuteEvento(db,{uid}){
         if(!d.per){er.textContent='Indica la causale («Per»).';return}
         if(!righePer(d.per).ok){er.textContent='La causale è troppo lunga: nel modulo entrano due righe. Accorciala.';return}
         if(ricasd().some(x=>String(x.num)===d.num)&&!confirm('Esiste già una ricevuta con il numero '+d.num+'. Vuoi emetterla lo stesso?'))return;
-        if(getArch().needsTelegram()||(o.atl&&ricArch().needsTelegram())){
+        if(getArch().needsTelegram()||(atlR&&ricArch().needsTelegram())){
           if(confirm('I dati vengono salvati su Telegram (con copia su Firebase): prima devi accedere dalla pagina Chat. Aprire la Chat adesso?'))location.href='chat.html';
           return}
         busy=true;$('#rv-ok').disabled=true;er.textContent='Preparazione della ricevuta…';
@@ -141,24 +143,24 @@ export function ricevuteEvento(db,{uid}){
           ref=doc(col);
           const verdeId=await getArch().save(fV,{ricasd:ref.id},p=>{er.textContent='Salvataggio della copia ASD: '+p+'%'});
           rec={kind:'ricasd',num:d.num,data:d.data,da:d.da,dett:[],cent:d.cent,lett:d.lett,per:d.per,firma:d.firma,
-            atlBlu:o.atl?o.atl.id:'',atlNome:o.atl?o.atl.nome:'',atlCognome:o.atl?o.atl.cognome:'',verdeId,fb:false,
+            atlBlu:atlR?atlR.id:'',atlNome:atlR?atlR.nome:'',atlCognome:atlR?atlR.cognome:'',verdeId,fb:false,
             evId:o.ev.id,evRid:o.rid,evTipo:o.tipo,ricCart:(cartDi(o.ev)||{}).id||'',
             title:'Ricevuta n. '+d.num+' · '+d.da,
             note:['Ricevuta n. '+d.num,d.da,euro(d.cent),fmtD(d.data),d.per].filter(Boolean).join(' · ').replace(/\s+/g,' ').slice(0,300)};
           await setDoc(ref,{...rec,by:uid,at:serverTimestamp()})}
         catch(e){console.error(e);er.textContent='Salvataggio non riuscito: '+getArch().errText(e)+'.';busy=false;$('#rv-ok').disabled=false;return}
         let msg='Ricevuta n. '+d.num+' emessa: la copia verde è salvata in Commercialista → Ricevute ASD.';
-        if(o.atl){
-          er.textContent='Invio della copia blu a '+(o.atl.nome+' '+o.atl.cognome).trim()+'…';
+        if(atlR){
+          er.textContent='Salvataggio della copia blu in Ricevute…';
           try{
             const pb=await pdfDaCanvas(await disegna(rec,'blu')),f=new File([pb],nomeFile(rec,'')+'.pdf',{type:'application/pdf'});
-            const cau=String(d.per).replace(/\s+/g,' ').slice(0,120),v={ricAtl:o.atl.id,nome:o.atl.nome,cognome:o.atl.cognome,ricData:d.data,importo:d.cent/100,causale:cau,ricNum:String(d.num),metodo:'Bonifico',asdId:ref.id};
-            v.note=[(o.atl.cognome+' '+o.atl.nome).trim(),cau,euro(d.cent),'n. '+d.num].filter(Boolean).join(' · ');
+            const cau=String(d.per).replace(/\s+/g,' ').slice(0,120),v={ricAtl:atlR.id,nome:atlR.nome,cognome:atlR.cognome,ricData:d.data,importo:d.cent/100,causale:cau,ricNum:String(d.num),metodo:'Bonifico',asdId:ref.id};
+            v.note=[(atlR.cognome+' '+atlR.nome).trim(),cau,euro(d.cent),'n. '+d.num].filter(Boolean).join(' · ');
             const cart=cartDi(o.ev),bid=await ricArch().save(f,{...v,ricTs:Date.now(),ricCart:cart?cart.id:(o.ev.fissa||''),...(o.ev.fissa?{paId:o.rid}:{}),evId:o.ev.id,ricUid:o.uid||'',fb:true},p=>{er.textContent='Invio della copia blu: '+p+'%'});
             await updateDoc(doc(col,ref.id),{bluId:bid}).catch(x=>console.warn(x));
-            msg+=' Copia blu inviata all’atleta (la trova in «Le mie ricevute»).'}
-          catch(e){console.error(e);msg+=' La copia blu NON è arrivata all’atleta ('+ricArch().errText(e)+'): puoi aprirla e scaricarla da «Copia blu».'}}
-        else if(est&&o.email&&$('#rv-m')&&$('#rv-m').checked){
+            msg+=o.atl?' Copia blu inviata all’atleta (la trova in «Le mie ricevute»).':(est?' Copia blu salvata in Ricevute.':' Copia blu salvata in Ricevute (la trova in «Le mie ricevute» con il suo account).')}
+          catch(e){console.error(e);msg+=' La copia blu NON è stata salvata in Ricevute ('+ricArch().errText(e)+'): puoi aprirla e scaricarla da «Copia blu».'}}
+        if(est&&o.email&&$('#rv-m')&&$('#rv-m').checked){
           er.textContent='Invio della copia blu a '+o.email+'…';
           try{
             const m=await import('./notifiche-motore.js');

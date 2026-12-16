@@ -333,7 +333,7 @@ const mioHtml=()=>{
   if(mio&&!solo('Atleti'))t.push(`<a class="tile" href="atleti.html"><span class="ico">${ic('atleti')}</span><span class="tn">${mioN>1?'Le schede dei miei figli':'La mia tessera'}</span><span class="ts">${mioN>1?'Tessera e certificato di ognuno':'Tessera, certificato e miei dati'}</span></a>`);
   if(mio&&!solo('Ordini'))t.push(`<a class="tile" href="ordini.html"><span class="ico">${ic('ordini')}</span><span class="tn">Ordina il materiale</span><span class="ts">Scegli i prodotti e invia l’ordine</span></a>`);
   if(mio&&!solo('Preparatore atletico'))t.push(`<a class="tile" href="preparatore-atletico.html"><span class="ico">${ic('preparatore-atletico')}</span><span class="tn">Preparatore atletico</span><span class="ts">Richiedi la tua scheda personalizzata</span></a>`);
-  if(mio&&perm('Ricevute')==='n'&&!solo('Ricevute'))t.push(`<a class="tile" href="ricevute.html"><span class="ico">${ic('ricevute')}</span><span class="tn">${mioN>1?'Le ricevute dei miei figli':'Le mie ricevute'}</span><span class="ts">Guarda e scarica i pagamenti</span></a>`);
+  if((mio||solo('Preparatore atletico')||solo('Eventi'))&&perm('Ricevute')==='n'&&!solo('Ricevute'))t.push(`<a class="tile" href="ricevute.html"><span class="ico">${ic('ricevute')}</span><span class="tn">${mioN>1?'Le ricevute dei miei figli':'Le mie ricevute'}</span><span class="ts">Guarda e scarica i pagamenti</span></a>`);
   if(mioTec&&!solo('Tecnici'))t.push(`<a class="tile" href="tecnici.html"><span class="ico">${ic('tecnici')}</span><span class="tn">La mia area di tecnico</span><span class="ts">Tessera, tesserini e miei dati</span></a>`);
   return t.length?`<h3 class="gt">La mia area</h3><div class="grid">${t.join('')}</div>`:''};
 const ricTot=()=>ricN+modN;

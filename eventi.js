@@ -418,7 +418,7 @@ async function emettiInt(ev,r){
   try{if(u&&u.email){const l=await caricaAtleti(db,u.email);at=(r.aid?l.find(x=>x.id===r.aid):l[0])||null}}catch(x){console.warn(x)}
   const d=dovuto(ev,r);
   rcv.emetti({tipo:'int',rid:r.id,ev,evNome:ev.nome,da:(at?nomeAtl(at):'')||r.nome||'',cent:Math.round(d.tot*100),per:'Iscrizione '+ev.nome,email:'',uid:r.uid,
-    atl:at?{id:at.id,nome:at.nome||'',cognome:at.cognome||''}:null})}
+    atl:at?{id:at.id,nome:at.nome||'',cognome:at.cognome||''}:null})}   /* senza atleta collegato la copia blu va comunque in Ricevute (id ut-<uid>, vedi ricevute-evento.js) */
 async function togliBon(r,f){
   const altri=condivisaCon(r,f,iscr);
   const msg=f.ref?'Scollegare questo bonifico da «'+evNome(r.evento)+'»? Resta negli altri eventi a cui è collegato.'

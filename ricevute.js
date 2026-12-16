@@ -215,15 +215,25 @@ function exportCsv(){
 async function caricaMio(){
   const e=auth.currentUser&&auth.currentUser.email;if(!e)return false;
   try{
-    const k=await rgetDoc(rdoc(db,'atletiEmail',e.toLowerCase()));if(!k.exists())return false;
-    const d=k.data(),ids=(d.atleti&&d.atleti.length)?d.atleti:(d.atleta?[d.atleta]:[]);if(!ids.length)return false;
+    let ids=[];
+    try{const k=await rgetDoc(rdoc(db,'atletiEmail',e.toLowerCase()));if(k.exists()){const d=k.data();ids=(d.atleti&&d.atleti.length)?d.atleti:(d.atleta?[d.atleta]:[])}}catch(x){console.warn(x)}
     const nomi={};
     for(const id of ids){try{const s=await rgetDoc(rdoc(db,'atletiDati',id));nomi[id]=s.exists()?((s.data().cognome||'')+' '+(s.data().nome||'')).trim():''}catch(x){nomi[id]=''}}
-    mio={ids,nomi};if(!ids.includes(mioId))mioId=ids[0];return true
+    /* ricevute collegate all'account (ricUid = suo uid) ma non a una sua scheda atleta: preparatore atletico ed eventi per chi non ha un atleta collegato */
+    const extra=await mieUid(ids);
+    if(!ids.length&&!extra.length)return false;
+    const tutti=[...ids,...(extra.length?[EXTRA]:[])];nomi[EXTRA]='Altre ricevute';
+    mio={ids:tutti,nomi};if(!tutti.includes(mioId))mioId=tutti[0];return true
   }catch(x){console.error(x);return false}}
+const EXTRA='__account';
+async function mieUid(ids){
+  try{const sn=await rgetDocs(rquery(rcol(db,'sections',SEC,'items'),rwhere('ricUid','==',uid)));return sn.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.ricAtl&&!r.archiviatoIl&&!(ids||[]).includes(r.ricAtl)).sort(cmp)}
+  catch(x){console.error(x);return []}}
 async function caricaMieRicevute(){
   mioErr='';
-  try{const sn=await rgetDocs(rquery(rcol(db,'sections',SEC,'items'),rwhere('ricAtl','==',mioId)));mieR=sn.docs.map(d=>({id:d.id,...d.data()})).filter(r=>!r.archiviatoIl).sort(cmp)}
+  try{
+    if(mioId===EXTRA)mieR=await mieUid(mio.ids.filter(i=>i!==EXTRA));
+    else{const sn=await rgetDocs(rquery(rcol(db,'sections',SEC,'items'),rwhere('ricAtl','==',mioId)));mieR=sn.docs.map(d=>({id:d.id,...d.data()})).filter(r=>!r.archiviatoIl).sort(cmp)}}
   catch(x){console.error(x);mieR=[];mioErr=x&&x.code==='permission-denied'?'Non ho il permesso di leggere le ricevute: l’admin deve ripubblicare le regole di Firestore (file firestore.rules).':'Non riesco a leggere le ricevute. Controlla la connessione e riprova.'}}
 async function mioBlob(r){
   const sn=await rgetDocs(rcol(db,'sections',SEC,'items',r.id,'chunks'));
