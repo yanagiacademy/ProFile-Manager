@@ -340,14 +340,14 @@ service cloud.firestore {
        che deve interrogare con where('ricUid', '==', suo uid). */
     match /sections/ricevute/items/{id} {
       allow read: if mioAtleta(resource.data.ricAtl) || (signedIn() && resource.data.get('ricUid', '') == request.auth.uid)
-        /* chi ha accesso a Preparatore atletico (lettura o scrittura) vede le ricevute della cartella «Ricevute preparatore atletico»: senza pagamento non prepara la scheda.
+        /* chi ha scrittura su Preparatore atletico vede le ricevute della cartella «Ricevute preparatore atletico»: senza pagamento non prepara la scheda.
            Deve interrogare con where('ricCart', '==', 'preparatore'). */
-        || (paVede() && resource.data.get('ricCart', '') == 'preparatore');
+        || (paAdmin() && resource.data.get('ricCart', '') == 'preparatore');
     }
     match /sections/ricevute/items/{id}/chunks/{n} {
       allow read: if mioAtleta(get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.ricAtl)
         || (signedIn() && get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.get('ricUid', '') == request.auth.uid)
-        || (paVede() && get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.get('ricCart', '') == 'preparatore');
+        || (paAdmin() && get(/databases/$(database)/documents/sections/ricevute/items/$(id)).data.get('ricCart', '') == 'preparatore');
     }
 
     /* Elenco minimo per chi carica le ricevute: solo nome e cognome degli atleti (la scrive l'admin dalla scheda Atleti o chi ha la scrittura su Atleti).
