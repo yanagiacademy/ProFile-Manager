@@ -26,11 +26,12 @@ export const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const has=(h,m)=>m.every((b,i)=>h[i]===b);
 const rd=async(blob,a,b)=>new Uint8Array(await blob.slice(a,b).arrayBuffer());
 
-async function cifraBlocchi(blob,key,nonce){
+async function cifraBlocchi(blob,key,nonce,onP){
   const out=[],n=Math.max(1,Math.ceil(blob.size/CH));
   for(let i=0;i<n;i++){
     const plain=await blob.slice(i*CH,(i+1)*CH).arrayBuffer();
-    out.push(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:ivOf(nonce,i),additionalData:aadOf(i,i===n-1)},key,plain)))}
+    out.push(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:ivOf(nonce,i),additionalData:aadOf(i,i===n-1)},key,plain)));
+    if(onP)onP(i+1,n)}
   return out}
 async function decifraBlocchi(blob,pos,key,nonce,type){
   const total=blob.size,parts=[];let i=0;
@@ -96,12 +97,12 @@ export async function decifraTesto(b64){
 const ITER=600000;
 const keyPw=async(pw,salt,iter,usage)=>crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},
   await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,[usage]);
-export async function cifraPassword(blob,pw,iter=ITER){
+export async function cifraPassword(blob,pw,iter=ITER,onP){
   if(!pw)throw err('PASSWORD');
   const salt=crypto.getRandomValues(new Uint8Array(16)),nonce=crypto.getRandomValues(new Uint8Array(8));
   const key=await keyPw(pw,salt,iter,'encrypt');
   const head=new Uint8Array(4+1+4+16+8);head.set(MB,0);head[4]=1;new DataView(head.buffer).setUint32(5,iter);head.set(salt,9);head.set(nonce,25);
-  return blobOf([head,...await cifraBlocchi(blob,key,nonce)])}
+  return blobOf([head,...await cifraBlocchi(blob,key,nonce,onP)])}
 export async function isBackup(blob){return !!blob&&blob.size>=4+1+4+16+8+16&&has(await rd(blob,0,4),MB)}
 export async function decifraPassword(blob,pw,type){
   if(!await isBackup(blob))throw err('NONBACKUP');

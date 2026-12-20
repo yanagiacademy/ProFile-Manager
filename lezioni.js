@@ -398,8 +398,8 @@ function openPlan(it){
   const extra=w?[{label:'Modifica',fn:()=>{pv.close();editPlan(it)}}]:(tec()?[{label:'Proponi una modifica',fn:()=>{pv.close();proponiModifica(it)}}]:[]);
   const pv=showPreview({title:'Lezione programmata '+fmtD(it.date),fileName:'Programma lezione '+it.date+'.txt',mime:'text/plain',load:async()=>new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}),extra})}
 function planMenu(it){
-  const late=(it.date||'')<today(),o=document.createElement('div');o.className='mnu-ov';
-  o.innerHTML=`<div class="card mnu" role="dialog" aria-modal="true" aria-label="Azioni sulla lezione programmata"><b>Lezione del ${esc(fmtD(it.date))}</b><div class="acts">${late?'<button class="btn" data-a="conf">Conferma lezione svolta</button>':''}<button class="btn ghost" data-a="edit">Modifica programma</button><button class="btn ghost" data-a="share">${it.cond?'Smetti di condividere con i tecnici':'Condividi con i tecnici'}</button><button class="btn ghost" data-a="del">Elimina</button><button class="btn ghost" data-a="x">Chiudi</button></div></div>`;
+  const o=document.createElement('div');o.className='mnu-ov';
+  o.innerHTML=`<div class="card mnu" role="dialog" aria-modal="true" aria-label="Azioni sulla lezione programmata"><b>Lezione del ${esc(fmtD(it.date))}</b><div class="acts"><button class="btn" data-a="conf">Lezione svolta</button><button class="btn ghost" data-a="edit">Modifica programma</button><button class="btn ghost" data-a="share">${it.cond?'Smetti di condividere con i tecnici':'Condividi con i tecnici'}</button><button class="btn ghost" data-a="del">Elimina</button><button class="btn ghost" data-a="x">Chiudi</button></div></div>`;
   const close=()=>o.remove();
   o.addEventListener('click',e=>{if(e.target===o)close()});
   o.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{close();if(b.dataset.a!=='x')planAct(b.dataset.a,it)});

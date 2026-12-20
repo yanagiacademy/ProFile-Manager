@@ -862,3 +862,15 @@ Generato da GitHub Actions: telegram-lib.js (non incluso nello zip)
 - PREPARATORE ATLETICO → scheda «Ricevute»: chi ha SCRITTURA su Preparatore atletico vede l'elenco (le ricevute non personali le vede solo chi scrive; le personali chi ha «Solo dati utente») «Ricevute in archivio» della cartella «Ricevute preparatore atletico» (pagamenti allegati ed emesse), con Apri/Scarica. Il messaggio quando non si può emettere ora indica anche i permessi mancanti (Commercialista in lettura, Ricevute in scrittura).
 - REGOLE: sections/ricevute (items e chunks) leggibili da chi ha scrittura su Preparatore atletico se ricCart == 'preparatore'. DA FARE: ripubblicare firestore.rules.
 - File: ricevute-evento.js, eventi.js, ricevute.js, index.html, preparatore-atletico.js, firestore.rules, RESOCONTO.md.
+
+## Lezioni → Prossima lezione, menu ⋯: «Lezione svolta»
+- La voce «Lezione svolta» compare sempre nel menu ⋯ di una lezione programmata (prima solo a data passata, e bisognava aspettare la mezzanotte). Apre il modulo di conferma e, salvando, la lezione passa tra le svolte.
+
+## Backup: stato dell'operazione e ripresa
+- Sopra il log c'è una riga di stato: «● Sta lavorando: <passo> (da N s)», «⚠ Sembra bloccato…» (nessun segno di vita oltre il limite del passo: 60-300 s secondo il passo; ogni avanzamento azzera il conteggio), «✓ completato», «✗ errore», «◼ interrotto».
+- Se sembra bloccato compare «Clicca qui per farlo continuare da dove si è fermato»: interrompe il passo fermo e lo ripete dallo stesso punto (lettura file, ZIP, cifratura, invio). Se il vecchio invio era in realtà riuscito, la parte può arrivare due volte su Telegram.
+- Dopo ogni parte inviata l'avanzamento è salvato nel browser: se la pagina si chiude o il backup si ferma per errore compare «Backup rimasto a metà» → «Continua da dove si era fermato» (stessa password; ripartono solo i file mancanti). Serve lo stesso browser/dispositivo.
+- File: lezioni.js, backup.js.
+- Percentuali: la riga di stato del Backup mostra due barre, «Azione in corso» (% del passo che sta girando: lettura del file, creazione ZIP, cifratura, invio a Telegram; «in corso…» dove il passo non fornisce un avanzamento, per esempio la lettura dei dati) e «Avanzamento totale» (0-100%, pesato sulle dimensioni dei file: lettura 35%, ZIP 10%, cifratura 20%, invio 35%; senza file ogni fase ha un peso fisso). Il totale non supera 99% finché non è finito, poi 100%. Se un file viene saltato per errore il totale recupera alla fine.
+- cifra-core.js: cifraPassword accetta un 4° argomento facoltativo (callback di avanzamento); gli altri usi non cambiano.
+- File: lezioni.js, backup.js, cifra-core.js.
