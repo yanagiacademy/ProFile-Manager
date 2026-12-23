@@ -14,6 +14,7 @@ import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/fireba
 import {getFirestore,doc,collection,onSnapshot,addDoc,setDoc,updateDoc,deleteDoc,deleteField,getDoc,getDocs,serverTimestamp,Bytes,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {saveBlob,guessMime} from "./file-tools.js";
+import {COLL_PAG,STATO_DA_RICHIESTA} from "./pagamenti-core.js";
 import {couponOk,couponEsaurito,couponTxt,couponId,normCoupon} from "./eventi-esterni-core.js";
 
 const $=s=>document.querySelector(s),app=$('#app');
@@ -61,6 +62,7 @@ function uso(r){
   if(t>r.usoAl)return ['Scaduta il '+fmtD(r.usoAl),'bad'];
   const [y,m,g]=r.usoAl.split('-').map(Number),gg=Math.round((new Date(y,m-1,g)-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/864e5);
   return ['In uso · '+(gg===0?'scade oggi':gg===1?'ancora 1 giorno':'ancora '+gg+' giorni'),gg<=7?'warn':'ok']}
+const PAGC=COLL_PAG;
 const STATO={attesa:['In verifica','warn'],accettata:['Accettata','ok'],rifiutata:['Rifiutata','bad']};
 const errTxt=x=>{const c=x&&x.code||'';return c==='permission-denied'?'Operazione non consentita (controlla i permessi o che le regole Firestore siano pubblicate).':c==='unavailable'?'Connessione assente: riprova tra poco.':(x&&x.message)||'Operazione non riuscita.'};
 
@@ -98,23 +100,10 @@ async function leggiFile(id,pre,meta){
 async function scaricaFile(id,pre,meta){saveBlob(await leggiFile(id,pre,meta),meta.nome||'file')}
 /* id con cui la ricevuta sta nella sezione Ricevute: l'atleta collegato; per un account «Solo dati utente» senza atleta un id dell'account (così compare comunque all'admin) */
 const idAtl=r=>r.atleta||('pa-'+r.by);
-/* la ricevuta di pagamento allegata dall'atleta va anche nella sezione Ricevute, cartella «Ricevute preparatore atletico» (serve la sessione Telegram) */
-async function archiviaRicevuta(r){
-  if(!r.ricevuta)throw new Error('Questa richiesta non ha una ricevuta allegata.');
-  const fx=await import('./fsx.js');fx.getFirestore(auth.app);
-  const {archivio}=await import('./archivio.js'),ar=archivio(db,'ricevute',uid);
-  if(ar.needsTelegram())throw new Error('Per archiviare la ricevuta in Ricevute serve l’accesso a Telegram: apri la Chat, accedi e premi «Archivia in Ricevute».');
-  const blob=await leggiFile(r.id,'r',r.ricevuta),f=new File([blob],r.ricevuta.nome||'ricevuta',{type:blob.type||r.ricevuta.mime||''});
-  const nome=(r.nome||'').trim(),cog=(r.cognome||'').trim(),cau='Pagamento scheda preparatore atletico';
-  const v={ricAtl:idAtl(r),nome,cognome:cog,ricData:isoDi(new Date(ms(r.at)||Date.now())),importo:num(r.importo),causale:cau,ricNum:'',metodo:'Bonifico'};
-  v.note=[(cog+' '+nome).trim(),cau,num(r.importo)?eurN(r.importo):''].filter(Boolean).join(' · ');
-  let bid;
-  try{bid=await ar.save(f,{...v,ricTs:Date.now(),ricCart:'preparatore',paId:r.id,evId:'',ricUid:r.by||'',fb:true},()=>{})}
-  catch(e){throw new Error('Archiviazione non riuscita: '+(ar.errText?ar.errText(e):(e&&e.message)||e))}
-  await updateDoc(doc(db,COLL,r.id),{ricPagId:String(bid||'1')})}
 async function eliminaRichiesta(r){
   await eliminaBlocchi(r.id,'r',(r.ricevuta||{}).chunks||0);
   if(r.scheda)await eliminaBlocchi(r.id,r.scheda.pre||'s',r.scheda.chunks||0);
+  await deleteDoc(doc(db,PAGC,r.id)).catch(()=>{});
   await deleteDoc(doc(db,COLL,r.id))}
 
 /* ---------- finestra di dialogo ---------- */
@@ -191,7 +180,7 @@ function richiestaAdmin(r){
   let corpo=`<div class="dl"><dl><dt>Atleta</dt><dd>${esc(nomeDi(r))}</dd><dt>Inviata il</dt><dd>${esc(quando(ms(r.at)))}</dd></dl></div>
     <div class="fbox"><div class="mu">Esigenze dell’atleta</div><div style="white-space:pre-wrap">${esc(r.richiesta)}</div></div>
     ${r.coupon?`<div class="fbox"><b>Coupon ${esc(r.coupon)}</b> · ${esc(couponTxt({tipo:r.cpTipo,valore:r.cpValore}))}<div class="mu">Importo di listino ${esc(eur(r.lordo))} → da pagare ${esc(eurN(r.importo))}</div></div>`:''}
-    <div class="fbox"><b>Ricevuta di pagamento</b>${r.ricevuta?` <span class="mu">${esc(r.ricevuta.nome)} · ${esc(dim(r.ricevuta.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaR" data-id="${esc(r.id)}">Apri / scarica la ricevuta</button>${r.ricPagId?'<span class="chip ok">Archiviata in Ricevute</span>':(scrive()&&r.stato!=='rifiutata'?`<button class="btn ghost sm" data-a="archivia" data-id="${esc(r.id)}">Archivia in Ricevute</button>`:'')}</div>`:(r.coupon&&!(num(r.importo)>0)?' <span class="mu">Non serve: il coupon azzera l’importo.</span>':' <span class="mu">Non allegata.</span>')}</div>
+    <div class="fbox"><b>Ricevuta di pagamento</b>${r.ricevuta?` <span class="mu">${esc(r.ricevuta.nome)} · ${esc(dim(r.ricevuta.size))}</span><div class="fr"><button class="btn ghost sm" data-a="scaricaR" data-id="${esc(r.id)}">Apri / scarica la ricevuta</button><span class="chip ok">Anche in Commercialista → Pagamenti</span></div>`:(r.coupon&&!(num(r.importo)>0)?' <span class="mu">Non serve: il coupon azzera l’importo.</span>':' <span class="mu">Non allegata.</span>')}</div>
     ${scrive()?`<label for="imp_${esc(r.id)}">Importo della scheda (€)</label><div class="fr"><input id="imp_${esc(r.id)}" type="number" min="0" step="0.01" inputmode="decimal" value="${num(r.importo)||''}" style="max-width:150px"><button class="btn ghost sm" data-a="salvaImp" data-id="${esc(r.id)}">Salva importo</button></div>`:`<div class="mu">Importo: <b>${esc(eur(r.importo))}</b></div>`}`;
   corpo+=emettiBox(r);
   if(s==='attesa'&&scrive())corpo+=`<div class="dact"><button class="btn sm" data-a="accetta" data-id="${esc(r.id)}">✔ Pagamento verificato · Accetta</button><button class="btn ghost sm" data-a="rifiuta" data-id="${esc(r.id)}">Rifiuta</button></div>`;
@@ -249,12 +238,17 @@ function cpnHtml(){
 function ricAdminHtml(){
   const l=[...perStato('attesa'),...perStato('accettata')].filter(r=>num(r.importo)>0).sort((a,b)=>(daEmettere(b)?1:0)-(daEmettere(a)?1:0)||ms(b.at)-ms(a.at));
   const nota=!scrive()?'':!rev?'Sto collegando il registro delle ricevute…':!rev.pronte()?'Per emettere le ricevute serve l’accesso a Telegram (apri la <a href="chat.html">Chat</a>, accedi e riapri questa pagina) e il permesso di lettura su Commercialista e di scrittura su Ricevute: se li hai già, chiedi all’admin di abilitarli.':'';
-  const elenco=!scrive()?'':`<h3 style="margin:16px 0 6px">Ricevute in archivio</h3><div class="mu" style="margin-bottom:8px">Le ricevute della cartella «Ricevute preparatore atletico» (pagamenti allegati dagli atleti e ricevute emesse): verifica il pagamento prima di preparare la scheda.</div>${tutteRicErr?`<div class="card" role="alert"><div class="mu">${esc(tutteRicErr)}</div></div>`:''}${tutteRic.length?tutteRic.map(x=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(((x.cognome||'')+' '+(x.nome||'')).trim()||'Atleta')}</b><span class="chips">${typeof x.importo==='number'?`<span class="chip ok">${esc(eurN(x.importo))}</span>`:''}</span></div><div class="mu">${esc([fmtD(x.ricData),x.causale,x.ricNum&&'n. '+x.ricNum].filter(Boolean).join(' · '))}</div>${x.chunks?`<div class="fr"><button class="btn sm" data-a="trD" data-id="${esc(x.id)}">Scarica</button><button class="btn ghost sm" data-a="trA" data-id="${esc(x.id)}">Apri</button></div>`:'<div class="mu" style="margin-top:6px">Il file non è disponibile online.</div>'}</div>`).join(''):`<div class="card emp"><div class="mu">${tutteRicOk?'Nessuna ricevuta ancora in archivio.':'Carico le ricevute…'}</div></div>`}<div class="dact"><button class="btn ghost sm" data-a="trAgg">Aggiorna</button></div>`;
+  const elenco=!scrive()?'':`<h3 style="margin:16px 0 6px">Ricevute in archivio</h3><div class="mu" style="margin-bottom:8px">Le ricevute emesse dall’ASD, nella cartella «Ricevute preparatore atletico» di Ricevute. I file dei pagamenti degli atleti sono in Commercialista → Pagamenti: verifica il pagamento prima di preparare la scheda.</div>${tutteRicErr?`<div class="card" role="alert"><div class="mu">${esc(tutteRicErr)}</div></div>`:''}${tutteRic.length?tutteRic.map(x=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(((x.cognome||'')+' '+(x.nome||'')).trim()||'Atleta')}</b><span class="chips">${typeof x.importo==='number'?`<span class="chip ok">${esc(eurN(x.importo))}</span>`:''}</span></div><div class="mu">${esc([fmtD(x.ricData),x.causale,x.ricNum&&'n. '+x.ricNum].filter(Boolean).join(' · '))}</div>${x.chunks?`<div class="fr"><button class="btn sm" data-a="trD" data-id="${esc(x.id)}">Scarica</button><button class="btn ghost sm" data-a="trA" data-id="${esc(x.id)}">Apri</button></div>`:'<div class="mu" style="margin-top:6px">Il file non è disponibile online.</div>'}</div>`).join(''):`<div class="card emp"><div class="mu">${tutteRicOk?'Nessuna ricevuta ancora in archivio.':'Carico le ricevute…'}</div></div>`}<div class="dact"><button class="btn ghost sm" data-a="trAgg">Aggiorna</button></div>`;
   return `<div class="mu" style="margin-bottom:8px">Ricevute delle schede con pagamento (anche da verificare): la copia verde resta all’ASD (Commercialista → Ricevute ASD), la copia blu arriva all’atleta in «Le mie ricevute» e sta nella cartella «Ricevute preparatore atletico» della sezione Ricevute.</div>${nota?`<div class="card" role="status" style="margin-bottom:10px"><div class="mu">${nota}</div></div>`:''}
     ${l.length?l.map(r=>{const x=rev&&rev.pronte()?rev.di(r.id):null,n=x?x.num:r.ricNum;
       return `<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(nomeDi(r))}</b><span class="chips">${n?`<span class="chip ok">Ricevuta n. ${esc(n)}</span>`:'<span class="chip warn">Da emettere</span>'}</span></div>
         <div class="mu">Scheda del ${esc(quando(ms(r.at)))} · ${esc(eurN(r.importo))}</div>
         <div class="dact">${x?`<button class="btn ghost sm" data-a="apriBlu" data-id="${esc(r.id)}">Copia blu</button><button class="btn ghost sm" data-a="apriAsd" data-id="${esc(r.id)}">Copia ASD</button>`:(!n&&scrive()&&rev&&rev.pronte()?`<button class="btn sm" data-a="emetti" data-id="${esc(r.id)}">Emetti ricevuta</button>`:'')}</div></div>`}).join(''):'<div class="card emp"><b>Nessuna scheda con un importo da ricevere</b></div>'}${elenco}`}
+/* ---------- «I miei pagamenti» (atleta) e «Pagamenti» (gestione ASD) ---------- */
+function pagAHtml(){
+  const l=mieiOrd().filter(r=>r.completa&&r.ricevuta);
+  return `<div class="card" style="margin-bottom:12px"><div class="mu">Qui trovi i file dei pagamenti (bonifico bancario o postale) che hai caricato con le tue richieste. Dopo la verifica l’ASD ti emette la sua ricevuta: la trovi nella scheda «Ricevuta» e in «Le mie ricevute».</div></div>`+
+    (l.length?l.map(r=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>Pagamento del ${esc(quando(ms(r.at)))}</b><span class="chips">${chipStato(r)}${r.ricNum?`<span class="chip ok">Ricevuta n. ${esc(r.ricNum)}</span>`:''}</span></div><div class="mu">${esc(eurN(r.importo))} · ${esc(r.ricevuta.nome||'file')} (${esc(dim(r.ricevuta.size))})</div><div class="dact"><button class="btn sm" data-a="scaricaR" data-id="${esc(r.id)}">Scarica il file</button></div></div>`).join(''):'<div class="card emp"><b>Nessun pagamento caricato</b></div>')}
 function ricAtletaHtml(){
   const l=mieiOrd().filter(r=>(r.stato==='accettata'||r.stato==='attesa')&&num(r.importo)>0);
   return `<div class="card" style="margin-bottom:12px"><div class="mu">Dopo aver caricato il tuo pagamento il preparatore emette la ricevuta dell’ASD: la trovi qui sotto e nella sezione «Le mie ricevute».</div><div class="dact"><a class="btn sm" href="ricevute.html" style="text-decoration:none">Apri «Le mie ricevute»</a></div></div>
@@ -263,7 +257,7 @@ function ricAtletaHtml(){
         ${r.ricNum&&mieRicOk&&!mie.length&&!mieRicErr?'<div class="mu" style="margin-top:6px">La ricevuta è stata emessa ma il file non è ancora arrivato qui: chiedi al preparatore di riaprirla da «Ricevute» e riprova con «Aggiorna».</div>':''}</div>`}).join(''):'<div class="card emp"><b>Nessuna scheda accettata</b><div class="mu">Compaiono qui le schede accettate per cui hai pagato.</div></div>'}
     <h3 style="margin:16px 0 6px">I tuoi file di ricevuta</h3>
     ${mieRicErr?`<div class="card" role="alert"><div class="mu">${esc(mieRicErr)}</div></div>`:''}
-    ${mieRic.length?mieRic.map(x=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(x.causale||'Ricevuta')}</b>${typeof x.importo==='number'?`<span class="chip ok">${esc(eurN(x.importo))}</span>`:''}</div><div class="mu">${esc([fmtD(x.ricData),x.ricNum&&'n. '+x.ricNum,x.metodo].filter(Boolean).join(' · '))}</div>
+    ${mieRic.filter(x=>!(x.ricPag===1||(x.paId&&!String(x.ricNum||'').trim()))).length?mieRic.filter(x=>!(x.ricPag===1||(x.paId&&!String(x.ricNum||'').trim()))).map(x=>`<div class="card" style="margin-bottom:10px"><div class="fr"><b>${esc(x.causale||'Ricevuta')}</b>${typeof x.importo==='number'?`<span class="chip ok">${esc(eurN(x.importo))}</span>`:''}</div><div class="mu">${esc([fmtD(x.ricData),x.ricNum&&'n. '+x.ricNum,x.metodo].filter(Boolean).join(' · '))}</div>
       ${x.chunks?`<div class="fr"><button class="btn sm" data-a="mrD" data-id="${esc(x.id)}">Scarica</button><button class="btn ghost sm" data-a="mrA" data-id="${esc(x.id)}">Apri</button></div>`:'<div class="mu" style="margin-top:6px">Il file non è disponibile online: chiedi di ricaricarlo.</div>'}</div>`).join(''):`<div class="card emp"><div class="mu">${mieRicOk?'Nessun file di ricevuta ancora disponibile.':'Carico le ricevute…'}</div></div>`}
     <div class="dact"><button class="btn ghost sm" data-a="mrAgg">Aggiorna</button></div>`}
 /* il registro delle ricevute (Telegram) lo legge solo chi può scrivere; il numero emesso si copia sulla richiesta, così l'atleta lo vede */
@@ -275,6 +269,22 @@ async function iniziaRic(){
     rev=m.ricevuteEvento(db,{uid});rev.start(()=>{sincRic();renderBg()});
     unsubs.push(()=>{if(rev){rev.stop();rev=null}});renderBg()
   }catch(x){console.warn('Ricevute:',x)}}
+/* documento del registro pagamenti (vedi pagamenti-core.js) per una richiesta con file di pagamento */
+const docPag=(r,nuovo)=>({fonte:'preparatore-atletico',fonteId:r.id,by:r.by,atleta:r.atleta||'',nome:r.nome||'',cognome:r.cognome||'',importo:num(r.importo),causale:'Scheda preparatore atletico',at:typeof r.at==='number'?r.at:(ms(r.at)||Date.now()),stato:nuovo?'da-verificare':(STATO_DA_RICHIESTA[r.stato]||'da-verificare'),ricNum:String(r.ricNum||''),file:{nome:r.ricevuta.nome||'file',size:r.ricevuta.size||0,mime:r.ricevuta.mime||'',chunks:r.ricevuta.chunks||0,coll:COLL,pre:'r'}});
+let pagBusy=false;
+/* chi gestisce tiene allineato il registro: crea i pagamenti mancanti (anche delle richieste vecchie), aggiorna stato, importo e n. ricevuta, toglie quelli delle richieste eliminate */
+async function sincPag(){
+  if(!scrive()||pagBusy)return;pagBusy=true;
+  try{
+    const sn=await getDocs(query(collection(db,PAGC),where('fonte','==','preparatore-atletico'))),reg=new Map(sn.docs.map(d=>[d.id,d.data()]));
+    for(const r of tutte){
+      if(!(r.completa&&r.ricevuta))continue;
+      const x=reg.get(r.id),w=docPag(r);reg.delete(r.id);
+      if(!x){await setDoc(doc(db,PAGC,r.id),w);continue}
+      const dif={};for(const k of ['stato','importo','ricNum'])if(String(x[k]??'')!==String(w[k]))dif[k]=w[k];
+      if(Object.keys(dif).length)await updateDoc(doc(db,PAGC,r.id),dif)}
+    for(const id of reg.keys())if(!tutte.some(r=>r.id===id))await deleteDoc(doc(db,PAGC,id))
+  }catch(e){console.warn('Registro pagamenti:',e&&e.message)}finally{pagBusy=false}}
 function sincRic(){
   if(!rev||!rev.pronte()||!scrive())return;
   tutte.filter(r=>r.completa&&r.stato==='accettata').forEach(r=>{
@@ -309,6 +319,7 @@ async function invia(){
     if(cpDoc&&+cpDoc.max>0)await updateDoc(doc(db,'eventiCoupon',cpApp.id),{usi:(+cpDoc.usi||0)+1});
     if(!senzaRic)await caricaBlocchi(id,'r',fileRic,p=>{inInvio='Caricamento ricevuta '+p+'%';render()});
     await updateDoc(ref,{completa:true});
+    if(!senzaRic)await setDoc(doc(db,PAGC,id),docPag({id,atleta:sel,nome:at.nome||'',cognome:at.cognome||'',by:uid,at:Date.now(),importo:due,ricevuta:d.ricevuta,stato:'attesa'},true)).catch(e=>console.warn('Registro pagamenti:',e&&e.message));   /* il file va anche in Commercialista → Pagamenti e in «I miei pagamenti» */
     avvisaMail(id);   /* mail automatica all'indirizzo impostato dall'admin (se c'è) */
     testo='';fileRic=null;cpApp=null;cpCod='';cpMsg='';msg='Richiesta inviata. Il preparatore verificherà il pagamento: troverai la scheda in «Le mie schede».';tab='mie'
   }catch(x){console.error(x);errForm='Invio non riuscito: '+errTxt(x);if(id){if(nb)await eliminaBlocchi(id,'r',nb);await deleteDoc(doc(db,COLL,id)).catch(()=>{})}}
@@ -343,9 +354,7 @@ async function azione(a,b){
   if(a==='accetta'){
     await updateDoc(doc(db,COLL,id),{stato:'accettata',verificatoAt:Date.now(),verificatoDa:uid,motivo:deleteField()});aperti.add('a_'+id);tab='accettata';
     msg='Richiesta accettata: carica ora il PDF della scheda.';
-    if(r.ricevuta&&!r.ricPagId){try{await archiviaRicevuta(r);msg+=' La ricevuta di pagamento è stata archiviata in Ricevute → «Ricevute preparatore atletico».'}catch(x){console.warn(x);msg+=' '+(x.message||'La ricevuta non è stata archiviata in Ricevute.')}}
     return}
-  if(a==='archivia'){b.disabled=true;try{await archiviaRicevuta(r);msg='Ricevuta archiviata in Ricevute → «Ricevute preparatore atletico».';caricaTutteRic()}catch(x){msg=x.message||'Archiviazione non riuscita.'}finally{b.disabled=false}return}
   if(a==='rifiuta'){
     modal('Rifiuta la richiesta',`<label for="mot">Motivo (l’atleta lo leggerà)</label><textarea id="mot" placeholder="Es. Ricevuta non leggibile o importo non corretto"></textarea>`,'Rifiuta',async o=>{
       await updateDoc(doc(db,COLL,id),{stato:'rifiutata',motivo:o.querySelector('#mot').value.trim().slice(0,500),verificatoAt:Date.now(),verificatoDa:uid});msg='Richiesta rifiutata.';render()});
@@ -390,14 +399,14 @@ function ripulisci(l){l.filter(r=>!r.completa&&r.by===uid&&ms(r.at)&&Date.now()-
 function tabs(){
   const M=[];
   if(gest())M.push(['attesa','Da verificare'],['accettata','Accettate'],['rifiutata','Rifiutate'],['ric','Ricevute'],['cpn','Coupon'],['prezzo','Importo e pagamento']);
-  if(puoRichiedere())M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede'],['ricm','Ricevuta']);
+  if(puoRichiedere())M.push(['nuova','Richiedi la scheda'],['mie','Le mie schede'],['pagA','I miei pagamenti'],['ricm','Ricevuta']);
   return M}
 function render(){
   const M=tabs();
   if(!M.length){app.innerHTML=mioState==='load'?box('Un momento…','Sto controllando il tuo account.'):box('Nessun accesso','Questa sezione è per gli atleti collegati a un account e per chi la gestisce. Chiedi all’admin.');return}
   if(!M.some(x=>x[0]===tab))tab=M[0][0];
   const cnt={};if(gest()){cnt.attesa=perStato('attesa').length;cnt.accettata=perStato('accettata').filter(r=>!r.scheda).length;cnt.ric=tutte.filter(daEmettere).length}
-  const corpo=tab==='nuova'?nuovaHtml():tab==='mie'?mieHtml():tab==='ricm'?ricAtletaHtml():tab==='ric'?ricAdminHtml():tab==='cpn'?cpnHtml():tab==='prezzo'?prezzoHtml():faseHtml(tab);
+  const corpo=tab==='nuova'?nuovaHtml():tab==='mie'?mieHtml():tab==='ricm'?ricAtletaHtml():tab==='pagA'?pagAHtml():tab==='ric'?ricAdminHtml():tab==='cpn'?cpnHtml():tab==='prezzo'?prezzoHtml():faseHtml(tab);
   const msgBox=(tab==='nuova'||tab==='mie'||tab==='ricm')?'':(msg?`<div class="card" role="status" style="margin-bottom:12px"><b>${esc(msg)}</b></div>`:'');
   app.innerHTML=`<div class="top"><a class="btn ghost sm" href="index.html" style="text-decoration:none">← Suite</a><span class="who">${esc(me.name||me.email||'')}</span><button class="btn ghost sm" id="out">Esci</button></div>
   <div class="wrap"><div class="hd"><span class="lgbox"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><div class="grow"><h2 style="margin:0">Preparatore atletico</h2><span class="badge">${gest()?(scrive()?'Gestione: lettura e scrittura':'Gestione: sola lettura'):'Nuova scheda'}</span></div></div>
@@ -438,7 +447,7 @@ else{
       if(started){renderBg();return}
       started=true;
       unsubs.push(onSnapshot(doc(db,'app','preparatore'),s=>{prezzo=s.exists()?{importo:num(s.data().importo),istruzioni:s.data().istruzioni||''}:{importo:0,istruzioni:''};renderBg()},()=>{}));
-      if(gest())unsubs.push(onSnapshot(collection(db,COLL),s=>{tutte=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(tutte);sincRic();renderBg()},()=>{tutte=[];renderBg()}));
+      if(gest())unsubs.push(onSnapshot(collection(db,COLL),s=>{tutte=s.docs.map(d=>({id:d.id,...d.data()}));ripulisci(tutte);sincRic();sincPag();renderBg()},()=>{tutte=[];renderBg()}));
       iniziaRic();
       mioState='load';render();
       caricaMio().then(ok=>{

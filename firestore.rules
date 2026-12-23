@@ -393,8 +393,26 @@ service cloud.firestore {
       allow delete: if paAdmin() || (signedIn() && resource.data.by == request.auth.uid
         && (resource.data.stato == 'attesa' || resource.data.completa == false));
     }
+    /* Registro dei pagamenti degli atleti (preparatore atletico, mensilità, mental coach…): vedi pagamenti-core.js.
+       L'atleta crea il proprio documento quando carica il file e lo vede; la Commercialista li vede tutti (scrittura: verifica e numero ricevuta);
+       chi gestisce il Preparatore atletico tiene allineati quelli della sua fonte. */
+    function pagFonteMia() { return resource.data.get('fonte', '') == 'preparatore-atletico' && paAdmin(); }
+    match /pagamentiAtleti/{id} {
+      allow read: if isAdmin() || (hasAccount() && level('commercialista') in ['r', 'w'])
+        || (signedIn() && (resource.data.get('by', '') == request.auth.uid
+            || (resource.data.get('atleta', '') != '' && mioAtleta(resource.data.get('atleta', ''))))
+        || (resource.data.get('fonte', '') == 'preparatore-atletico' && paVede()));
+      allow create: if (signedIn() && request.resource.data.by == request.auth.uid && request.resource.data.stato == 'da-verificare'
+            && request.resource.data.keys().hasOnly(['fonte', 'fonteId', 'by', 'atleta', 'nome', 'cognome', 'importo', 'causale', 'at', 'stato', 'ricNum', 'file']))
+        || (hasAccount() && level('commercialista') == 'w')
+        || (request.resource.data.get('fonte', '') == 'preparatore-atletico' && paAdmin());
+      allow update: if isAdmin() || (hasAccount() && level('commercialista') == 'w') || pagFonteMia();
+      allow delete: if isAdmin() || (hasAccount() && level('commercialista') == 'w') || pagFonteMia()
+        || (signedIn() && resource.data.get('by', '') == request.auth.uid && resource.data.get('stato', '') == 'da-verificare');
+    }
     match /preparatoreAtletico/{id}/chunks/{n} {
-      allow read: if paVede() || paMia(id);
+      /* i file di pagamento (blocchi r0, r1…) li legge anche chi ha Commercialista in lettura/scrittura: stanno nel registro «Pagamenti» */
+      allow read: if paVede() || paMia(id) || (hasAccount() && level('commercialista') in ['r', 'w'] && n.matches('r[0-9]+'));
       allow create, update: if paAdmin() || (paMia(id) && get(/databases/$(database)/documents/preparatoreAtletico/$(id)).data.completa == false);
       allow delete: if paAdmin() || paMia(id);
     }

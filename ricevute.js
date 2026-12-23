@@ -20,6 +20,7 @@ import {memoBar} from "./promemoria.js";
 import {archivio} from "./archivio.js";
 import {archiviaFile} from "./conservazione.js";
 import {showPreview,saveBlob,guessMime} from "./file-tools.js";
+import {COLL_PAG,FONTI,STATI,leggiFilePag,salvaBlob} from "./pagamenti-core.js";
 
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,7 +32,7 @@ const SEC='ricevute',MAXB=20*1024*1024;
 const METODI=['Contanti','Bonifico','Carta / POS','Altro'];
 let auth,db,col,uid=null,me=null,items=[],atl=[],dir=[],unsubs=[],started=false,sigPerm='',shellOn=false,memo=null,arch=null,errItems=false;
 let q='',fAtl='',fAnno='',fCart='',vista='';                                   /* lato gestione */
-let mioState='load',mio=null,mioId='',mieR=[],mioErr='',mAnno='';      /* lato atleta: mio={ids,nomi} */
+let mioState='load',mio=null,mioId='',mieR=[],mieP=[],mioErr='',mAnno='';      /* lato atleta: mio={ids,nomi} */
 const perm=()=>{if(!me)return 'n';if(me.admin)return 'w';const v=(me.perms||{})[SEC]||'n';return v==='u'?'n':v};
 const gest=()=>perm()==='r'||perm()==='w',scrive=()=>perm()==='w';
 
@@ -220,19 +221,31 @@ async function caricaMio(){
     const nomi={};
     for(const id of ids){try{const s=await rgetDoc(rdoc(db,'atletiDati',id));nomi[id]=s.exists()?((s.data().cognome||'')+' '+(s.data().nome||'')).trim():''}catch(x){nomi[id]=''}}
     /* ricevute collegate all'account (ricUid = suo uid) ma non a una sua scheda atleta: preparatore atletico ed eventi per chi non ha un atleta collegato */
-    const extra=await mieUid(ids);
-    if(!ids.length&&!extra.length)return false;
+    const extra=await mieUid(ids);mieP=await mieiPag();
+    if(!ids.length&&!extra.length&&!mieP.length)return false;
     const tutti=[...ids,...(extra.length?[EXTRA]:[])];nomi[EXTRA]='Altre ricevute';
-    mio={ids:tutti,nomi};if(!tutti.includes(mioId))mioId=tutti[0];return true
+    mio={ids:tutti,nomi};if(!tutti.includes(mioId))mioId=tutti[0]||'';return true
   }catch(x){console.error(x);return false}}
 const EXTRA='__account';
+/* «I miei pagamenti»: i file di pagamento caricati da me (preparatore atletico, mensilità, mental coach…), dal registro pagamentiAtleti */
+async function mieiPag(){
+  try{const sn=await rgetDocs(rquery(rcol(db,COLL_PAG),rwhere('by','==',uid)));return sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(+b.at||0)-(+a.at||0))}
+  catch(x){console.error(x);return []}}
+const isoAt=p=>{const d=new Date(+p.at||0);return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+async function pagFile(p){
+  try{salvaBlob(await leggiFilePag(rgetDoc,rdoc,db,p),(p.file&&p.file.nome)||'pagamento')}
+  catch(x){console.error(x);alert('Impossibile scaricare il file. Controlla la connessione e riprova.')}}
+const pagRiga=p=>{const [sl,sc]=STATI[p.stato]||STATI['da-verificare'];return `<div class="fld"><div class="fh"><b>${esc(p.causale||'Pagamento')}</b><span class="chips">${typeof p.importo==='number'?`<span class="chip ok">${esc(euro(p.importo))}</span>`:''}<span class="chip ${sc}">${esc(sl)}</span></span></div>
+  <div class="mu">${esc([fmtD(isoAt(p)),FONTI[p.fonte]||'',p.ricNum?'ricevuta ASD n. '+p.ricNum:'ricevuta ASD in preparazione'].filter(Boolean).join(' · '))}</div>
+  ${p.file&&p.file.chunks?`<div class="fr"><button class="btn sm" data-a="pD" data-id="${esc(p.id)}">Scarica il file</button></div>`:''}</div>`};
 async function mieUid(ids){
   try{const sn=await rgetDocs(rquery(rcol(db,'sections',SEC,'items'),rwhere('ricUid','==',uid)));return sn.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.ricAtl&&!r.archiviatoIl&&!(ids||[]).includes(r.ricAtl)).sort(cmp)}
   catch(x){console.error(x);return []}}
 async function caricaMieRicevute(){
-  mioErr='';
+  mioErr='';mieP=await mieiPag();
   try{
-    if(mioId===EXTRA)mieR=await mieUid(mio.ids.filter(i=>i!==EXTRA));
+    if(!mioId)mieR=[];
+    else if(mioId===EXTRA)mieR=await mieUid(mio.ids.filter(i=>i!==EXTRA));
     else{const sn=await rgetDocs(rquery(rcol(db,'sections',SEC,'items'),rwhere('ricAtl','==',mioId)));mieR=sn.docs.map(d=>({id:d.id,...d.data()})).filter(r=>!r.archiviatoIl).sort(cmp)}}
   catch(x){console.error(x);mieR=[];mioErr=x&&x.code==='permission-denied'?'Non ho il permesso di leggere le ricevute: l’admin deve ripubblicare le regole di Firestore (file firestore.rules).':'Non riesco a leggere le ricevute. Controlla la connessione e riprova.'}}
 async function mioBlob(r){
@@ -252,11 +265,14 @@ const mioRiga=r=>`<div class="fld"><div class="fh"><b>${esc(r.causale||'Ricevuta
     :'<div class="mu" style="margin-top:6px">Il file non è disponibile online. Chiedi di ricaricarlo.</div>'}</div>`;
 function mieHtml(){
   const sel=mio.ids.length>1?`<div class="dact" style="justify-content:flex-start;margin:0 0 10px">${mio.ids.map(id=>`<button class="btn sm${id===mioId?'':' ghost'}" data-a="mSel" data-id="${esc(id)}">${esc(mio.nomi[id]||'Atleta')}</button>`).join('')}</div>`:'';
-  const anni=anniDi(mieR),L=mieR.filter(r=>passaQ(r)&&(!mAnno||String(r.ricData||'').startsWith(mAnno))),tot=somma(L);
+  const anni=anniDi(mieR),L=mieR.filter(r=>passaQ(r)&&(!mAnno||String(r.ricData||'').startsWith(mAnno))),tot=somma(L),
+    P=mieP.filter(p=>!mAnno||isoAt(p).startsWith(mAnno)),haR=mieR.length>0;
   return `${sel}${mioErr?`<div class="card" role="alert" style="margin-bottom:12px"><b>Ricevute non disponibili</b><div class="mu">${esc(mioErr)}</div></div>`:''}
     <div class="flt">${anni.length>1?`<select id="ma" aria-label="Filtra per anno"><option value="">Tutti gli anni</option>${anni.map(y=>`<option value="${y}" ${y===mAnno?'selected':''}>${y}</option>`).join('')}</select>`:''}<button class="btn ghost sm" data-a="mAgg">Aggiorna</button></div>
     <div class="mu" style="margin:0 0 8px" role="status">${L.length} ${L.length===1?'ricevuta':'ricevute'}${tot?' · totale '+(mAnno?mAnno+': ':'')+esc(euro(tot)):''}</div>
-    <div class="card" style="padding:4px 14px">${L.length?L.map(mioRiga).join(''):`<div class="mu" style="padding:10px 0">${mieR.length?'Nessuna ricevuta con questi filtri.':'Non ci sono ancora ricevute caricate.'}</div>`}</div>`}
+    <div class="card" style="padding:4px 14px">${L.length?L.map(mioRiga).join(''):`<div class="mu" style="padding:10px 0">${haR?'Nessuna ricevuta con questi filtri.':'Non ci sono ancora ricevute caricate.'}</div>`}</div>
+    <h3 style="margin:18px 0 6px">I miei pagamenti</h3><div class="mu" style="margin:0 0 8px">I file dei pagamenti (bonifico bancario o postale) che hai caricato per schede, mensilità e altri servizi: l’ASD li verifica e ti emette la sua ricevuta, che trovi qui sopra.</div>
+    <div class="card" style="padding:4px 14px">${P.length?P.map(pagRiga).join(''):`<div class="mu" style="padding:10px 0">Nessun pagamento caricato.</div>`}</div>`}
 
 /* ---------- pagina ---------- */
 const vistaCorr=()=>{const g=gest(),m=mioState==='ok';if(g&&m)return vista==='mie'?'mie':'gest';return g?'gest':(m?'mie':'')};
@@ -299,13 +315,14 @@ async function onClick(e){
   else if(a==='vista'){vista=b.dataset.v;paintMain()}
   else if(a==='mSel'){mioId=id;mAnno='';await caricaMieRicevute();paintMain()}
   else if(a==='mAgg'){await caricaMieRicevute();paintMain()}
+  else if(a==='pD'){const p=mieP.find(x=>x.id===id);if(p)await pagFile(p)}
   else if((a==='mD'||a==='mA')&&r)mioFile(a==='mD',r)}
 
 if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora collegato','Compila firebase-config.js con i dati del progetto.')}
 else{
   auth=getAuth(initializeApp(firebaseConfig));db=getFirestore(auth.app);col=collection(db,'sections',SEC,'items');
   onAuthStateChanged(auth,u=>{
-    unsubs.forEach(f=>f());unsubs=[];started=false;shellOn=false;mio=null;mioState='load';mieR=[];items=[];atl=[];dir=[];okI=okA=okD=false;
+    unsubs.forEach(f=>f());unsubs=[];started=false;shellOn=false;mio=null;mioState='load';mieR=[];mieP=[];items=[];atl=[];dir=[];okI=okA=okD=false;
     if(!u){location.href='index.html';return}
     uid=u.uid;arch=archivio(db,SEC,uid);
     unsubs.push(onSnapshot(doc(db,'users',uid),sn=>{

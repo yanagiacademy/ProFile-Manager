@@ -13,6 +13,7 @@ import {doc as rdoc,getDoc as rgetDoc} from "https://www.gstatic.com/firebasejs/
 import {showPreview} from "./file-tools.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {memoBar} from "./promemoria.js";
+import {COLL_PAG,FONTI,STATI,nomePag,leggiFilePag,salvaBlob} from "./pagamenti-core.js";
 import {disegna,righePer,importoInLettere,pdfDaCanvas,prossimaFirma,altraFirma} from "./ricevute-asd.js";
 
 const $=s=>document.querySelector(s),app=$('#app');
@@ -34,6 +35,7 @@ const canW=()=>perm()==='w';
 const tabGet=()=>{try{return localStorage.getItem('comm_tab')||'b'}catch(e){return 'b'}};
 let tab=tabGet();
 let editV=null,editN=null;
+let pags=[],pgErr='';      /* Pagamenti degli atleti (registro pagamentiAtleti) */
 let dirAtl=[],archR=null,raFirma=0,raLettMan=false,raAtMan=false,rvT=0;      /* Ricevute ASD */
 let bq='',bTipo='all',bAnno='all',bMese='all',bRic='',rAnno='',rimossi=new Set(),arch=null;
 const now0=new Date();
@@ -68,7 +70,7 @@ function shell(){
   <div class="wrap">
   <div class="hd"><span class="lgbox"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><div><h2 style="margin:0">Commercialista</h2><span class="badge">${w?'Lettura e scrittura':'Solo lettura'}</span></div></div>
   <div id="al"></div>
-  <div class="tabs"><span class="seg" role="group" aria-label="Strumenti"><button data-t="b">Bilancio</button><button data-t="r">Riepilogo</button><button data-t="a">Ricevute ASD</button><button data-t="c">Calcolatrice</button><button data-t="k">Calendario</button></span></div>
+  <div class="tabs"><span class="seg" role="group" aria-label="Strumenti"><button data-t="b">Bilancio</button><button data-t="r">Riepilogo</button><button data-t="a">Ricevute ASD</button><button data-t="p">Pagamenti</button><button data-t="c">Calcolatrice</button><button data-t="k">Calendario</button></span></div>
 
   <section id="pb" hidden>
     ${w?`<div class="card" style="margin-bottom:12px"><div class="fh"><h3 id="bft" style="margin:0">Nuovo movimento</h3><button class="btn sm" id="bftg" style="min-width:44px;font-size:1.2rem" aria-expanded="false" aria-controls="bfb" aria-label="Apri il modulo del movimento">+</button></div>
@@ -145,6 +147,15 @@ function shell(){
       <div id="rals" style="margin-top:8px"></div></div>
   </section>
 
+  <section id="pp" hidden>
+    <div class="card">
+      <p class="mu" style="margin:0 0 10px">I file dei pagamenti (bonifico bancario o postale) caricati dagli atleti per schede del preparatore atletico, mensilità e altri servizi. Controlla il pagamento, segnalo come verificato ed emetti la ricevuta dell’ASD: l’atleta trova il file in «I miei pagamenti» e la ricevuta in «Le mie ricevute».</p>
+      <div class="flt"><input id="pgq" type="search" placeholder="Cerca per nome o causale" aria-label="Cerca un pagamento"><select id="pgf" aria-label="Fonte"><option value="">Tutti i servizi</option>${Object.entries(FONTI).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select><select id="pgs" aria-label="Stato"><option value="da-verificare">Da verificare</option><option value="verificato">Verificati</option><option value="rifiutato">Rifiutati</option><option value="">Tutti</option></select></div>
+      <div class="mu" id="pgsum" role="status" style="margin:8px 0"></div>
+      <div id="pgl"></div>
+    </div>
+  </section>
+
   <section id="pc" hidden>
     <div class="card calc">
       <input class="disp" id="ce" type="text" inputmode="none" autocomplete="off" aria-label="Calcolo" placeholder="0">
@@ -191,11 +202,11 @@ function shell(){
 
   $('#out').onclick=()=>signOut(auth).then(()=>location.href='index.html');
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
-  bindBil();bindRiep();bindRic();bindCalc();bindCal();setTab(tab);
+  bindBil();bindRiep();bindRic();bindPag();bindCalc();bindCal();setTab(tab);
 }
 function setTab(t){
   tab=t;store('comm_tab',t);
-  ['b','r','a','c','k'].forEach(k=>{const p=$('#p'+k);if(p)p.hidden=k!==t});
+  ['b','r','a','p','c','k'].forEach(k=>{const p=$('#p'+k);if(p)p.hidden=k!==t});
   document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===t)))}
 
 /* =====================================================
@@ -776,6 +787,44 @@ function renderRic(){
       <div class="ac"><button class="btn ghost sm" data-a="rv" data-id="${esc(r.id)}">Copia verde</button><button class="btn ghost sm" data-a="rb" data-id="${esc(r.id)}">Copia blu</button><button class="btn ghost sm" data-a="rmail" data-id="${esc(r.id)}">Invia e-mail</button>${w&&r.atlBlu&&!r.bluId?`<button class="btn ghost sm" data-a="rinv" data-id="${esc(r.id)}">Invia all’atleta</button>`:''}${w&&!r.archiviatoIl?`<button class="btn ghost sm" data-a="rarc" data-id="${esc(r.id)}">Archivia</button><button class="btn ghost sm" data-a="rdel" data-id="${esc(r.id)}">Elimina</button>`:''}</div></div>`}).join('')
     :`<div class="mu" style="padding:8px 0">${all.length?'Nessuna ricevuta con questa ricerca.':(st==='arc'?'Nessuna ricevuta archiviata.':'Nessuna ricevuta emessa.'+(w?' Aprine una con «+ Nuova ricevuta».':''))}</div>`}
 
+/* =====================================================
+   PAGAMENTI DEGLI ATLETI (registro pagamentiAtleti: preparatore atletico, mensilità, mental coach…)
+   ===================================================== */
+const pgDa=p=>new Date(+p.at||0).toISOString().slice(0,10);
+function bindPag(){
+  const q=$('#pgq');if(!q)return;
+  q.oninput=renderPag;$('#pgf').onchange=renderPag;$('#pgs').onchange=renderPag;$('#pgl').onclick=onPagClick}
+function renderPag(){
+  const l=$('#pgl');if(!l)return;
+  const w=canW(),q=nrm($('#pgq').value),f=$('#pgf').value,s=$('#pgs').value;
+  const all=pags.filter(p=>(!f||p.fonte===f)&&(!s||p.stato===s)).sort((a,b)=>(+b.at||0)-(+a.at||0));
+  const list=all.filter(p=>!q||nrm([nomePag(p),p.causale,FONTI[p.fonte]].join(' ')).includes(q));
+  const tot=list.reduce((t,p)=>t+Math.round((+p.importo||0)*100),0),dv=pags.filter(p=>p.stato==='da-verificare').length;
+  $('#pgsum').textContent=pgErr||((list.length===all.length?list.length+(list.length===1?' pagamento':' pagamenti'):list.length+' di '+all.length)+(list.length?' · '+euro(tot):'')+(dv?' · '+dv+' da verificare in totale':''));
+  l.innerHTML=list.length?list.map(p=>{
+    const [sl,sc]=STATI[p.stato]||STATI['da-verificare'];
+    return `<div class="mv"><div class="dt">${esc(fmtD(pgDa(p)))}</div><div class="inf"><div><b>${esc(nomePag(p))}</b> <span class="chip ${sc}">${esc(sl)}</span>${p.ricNum?` <span class="chip ok">Ricevuta n. ${esc(p.ricNum)}</span>`:''}</div><div class="mu">${esc([FONTI[p.fonte]||'',p.causale||'',p.file&&p.file.nome].filter(Boolean).join(' · '))}</div></div>
+      <div class="am">${euro(Math.round((+p.importo||0)*100))}</div>
+      <div class="ac">${p.file&&p.file.chunks?`<button class="btn ghost sm" data-a="pd" data-id="${esc(p.id)}">Scarica il file</button>`:''}${w?`${p.stato!=='verificato'?`<button class="btn sm" data-a="pv" data-id="${esc(p.id)}">Verificato</button>`:`<button class="btn ghost sm" data-a="pw" data-id="${esc(p.id)}">Rimetti da verificare</button>`}${p.stato==='da-verificare'?`<button class="btn ghost sm" data-a="pk" data-id="${esc(p.id)}">Rifiuta</button>`:''}${p.ricNum?'':`<button class="btn ghost sm" data-a="pr" data-id="${esc(p.id)}">Emetti ricevuta</button><button class="btn ghost sm" data-a="pn" data-id="${esc(p.id)}">Segna n. ricevuta</button>`}`:''}</div></div>`}).join('')
+    :`<div class="mu" style="padding:8px 0">${pags.length?'Nessun pagamento con questi filtri.':'Nessun pagamento caricato dagli atleti.'}</div>`}
+async function onPagClick(e){
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const p=pags.find(x=>x.id===b.dataset.id);if(!p)return;
+  const a=b.dataset.a,ref=doc(db,COLL_PAG,p.id);
+  try{
+    if(a==='pd'){b.disabled=true;try{salvaBlob(await leggiFilePag(rgetDoc,rdoc,db,p),(p.file&&p.file.nome)||'pagamento')}finally{b.disabled=false}return}
+    if(!canW())return;
+    if(a==='pv')await updateDoc(ref,{stato:'verificato'});
+    else if(a==='pw')await updateDoc(ref,{stato:'da-verificare'});
+    else if(a==='pk'){if(confirm('Rifiutare questo pagamento?'))await updateDoc(ref,{stato:'rifiutato'})}
+    else if(a==='pn'){const n=prompt('Numero della ricevuta ASD già emessa per questo pagamento:','');if(n&&n.trim())await updateDoc(ref,{ricNum:n.trim().slice(0,20),stato:'verificato'})}
+    else if(a==='pr'){setTab('a');if($('#raf').hidden)$('#ranw').click();
+      const set=(id,v)=>{const x=$('#'+id);if(x)x.value=v};
+      set('rada',nomePag(p));set('raim',(+p.importo||0).toFixed(2).replace('.',','));set('rap',p.causale||'');set('rad',pgDa(p));
+      const sel=$('#raat');if(sel&&dirAtl.some(x=>x.id===p.atleta))sel.value=p.atleta;
+      alert('Compila il numero della ricevuta e salvala. Poi, nella scheda Pagamenti, usa «Segna n. ricevuta» per collegarla a questo pagamento.')}
+  }catch(x){console.error(x);alert('Operazione non riuscita: '+(x&&x.code==='permission-denied'?'non hai il permesso (l’admin deve ripubblicare le regole di Firestore).':'controlla la connessione e riprova.'))}}
+
 /* ---------- avvio ---------- */
 if(firebaseConfig.apiKey==='INSERISCI'){app.innerHTML=box('Firebase non ancora collegato','Compila firebase-config.js con i dati del progetto.')}
 else{
@@ -792,8 +841,9 @@ else{
       if(unsubs.length<2){
         unsubs.push(onSnapshot(col,s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));renderBil();renderRiep();renderRic();renderCal();checkAlerts()},()=>{}));
         /* elenco atleti (solo nome e cognome) per «Ricevuto da» e per la copia blu: lo legge chi ha Ricevute in lettura/scrittura; se non c'è, si scrive a mano */
+        unsubs.push(onSnapshot(collection(db,COLL_PAG),s=>{pags=s.docs.map(d=>({id:d.id,...d.data()}));pgErr='';renderPag()},e=>{pags=[];pgErr=e&&e.code==='permission-denied'?'Non ho il permesso di leggere i pagamenti: l’admin deve ripubblicare le regole di Firestore (file firestore.rules).':'Pagamenti non disponibili.';renderPag()}));
         unsubs.push(onSnapshot(collection(db,'ricevuteAtleti'),s=>{dirAtl=s.docs.map(d=>({id:d.id,...d.data()})).filter(a=>a.nome||a.cognome).sort((a,b)=>nomeAtl(a).localeCompare(nomeAtl(b),'it'));fillAtl()},()=>{dirAtl=[];fillAtl()}))}
-      renderBil();renderRiep();renderRic();renderCal();checkAlerts();
+      renderBil();renderRiep();renderRic();renderPag();renderCal();checkAlerts();
     },()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')}));
   });
 }
