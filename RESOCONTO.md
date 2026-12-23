@@ -874,3 +874,9 @@ Generato da GitHub Actions: telegram-lib.js (non incluso nello zip)
 - Percentuali: la riga di stato del Backup mostra due barre, «Azione in corso» (% del passo che sta girando: lettura del file, creazione ZIP, cifratura, invio a Telegram; «in corso…» dove il passo non fornisce un avanzamento, per esempio la lettura dei dati) e «Avanzamento totale» (0-100%, pesato sulle dimensioni dei file: lettura 35%, ZIP 10%, cifratura 20%, invio 35%; senza file ogni fase ha un peso fisso). Il totale non supera 99% finché non è finito, poi 100%. Se un file viene saltato per errore il totale recupera alla fine.
 - cifra-core.js: cifraPassword accetta un 4° argomento facoltativo (callback di avanzamento); gli altri usi non cambiano.
 - File: lezioni.js, backup.js, cifra-core.js.
+
+## Preparatore atletico: avviso «Ricevuta ASD da emettere»
+- Quando l'atleta carica il pagamento (bonifico banca o posta) arriva l'avviso a chi ha scrittura su Preparatore atletico: in Home, riquadro «Da controllare» («N ricevute ASD da emettere»), badge sul riquadro della sezione, e nella sezione la richiesta mostra «Ricevuta da emettere» (giallo) e il riquadro «Ricevuta ASD da emettere» con il pulsante «Emetti ricevuta».
+- Si può emettere già dalla scheda «Da verificare» (non serve accettare prima). Emissione: copia verde in Commercialista → Ricevute ASD, copia blu nella sezione Ricevute (cartella «Ricevute preparatore atletico»); l'atleta la scarica da «Le mie ricevute» e dalla scheda «Ricevuta» del Preparatore atletico.
+- La scheda «Ricevute» elenca anche le richieste da verificare, con le ricevute da emettere per prime, e il numero sulla linguetta.
+- File: preparatore-atletico.js, index.html.

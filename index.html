@@ -214,9 +214,9 @@ else{fa=initializeApp(firebaseConfig);auth=getAuth(fa);db=getFirestore(fa);
     unsubMe=onSnapshot(doc(db,'users',uid),sn=>{me=sn.exists()?{id:uid,...sn.data()}:null;onMe()},()=>{app.innerHTML=box('Errore di connessione','Impossibile leggere l’account. Riprova tra poco.')})})}
 
 function box(t,m,extra=''){return`<div class="wrap"><div class="card login"><span class="lgb"><img src="logo-yanagi.png" alt="Yanagi Academy"></span><h1>ProFile Manager</h1><h2 style="margin-top:12px">${esc(t)}</h2><div class="mu">${esc(m)}</div>${extra}</div></div>`}
-function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;paN=0;cassN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
+function cleanup(){cal=[];evU=[];calCfg=null;calPronto=false;miProfili=[];mio=false;mioTec=false;mioN=0;modN=0;ricN=0;ordN=0;paN=0;paRicN=0;cassN=0;esN=0;bvN=0;lezPropN=0;lezMie=[];bk=undefined;setupFatto=false;unsubs.forEach(f=>f());unsubs=[];if(unsubMe)unsubMe();if(unsubUsers)unsubUsers();unsubMe=unsubUsers=null;items={};accounts=[];accReg={};accRegOk=false}
 let cal=[],evU=[],calCfg=null,calPronto=false,miProfili=[];     /* Calendario: voci per questo account, eventi (account «Solo dati utente») e pausa delle routine → prossimo appuntamento sotto il saluto */
-let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,paN=0,cassN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
+let mio=false,mioTec=false,mioN=0,modN=0,ricN=0,ordN=0,paN=0,paRicN=0,cassN=0,esN=0,bvN=0,lezPropN=0,lezMie=[],bk;     /* bk: ultimo backup (solo admin): undefined = non ancora letto, null = mai fatto, numero = millisecondi */
 let setupFatto=false;
 const nomeAcc=id=>{const a=accounts.find(z=>z.id===id);return a?(a.name||a.email||id):id};
 /* atleta con tessera: l'email dell'account coincide con quella inserita dall'admin nella scheda Atleti */
@@ -244,7 +244,7 @@ function onMe(){
   /* ordini nuovi degli atleti: li vede chi ha Ordini in lettura o scrittura */
   if(me.admin||['r','w'].includes((me.perms||{}).ordini))unsubs.push(onSnapshot(collection(db,'ordiniInviati'),sn=>{ordN=sn.docs.filter(d=>{const x=d.data();return x.stato==='inviato'||(x.stato==='pagamento'&&x.bonifico&&!x.pagato)}).length;render()},()=>{ordN=0}));
   /* preparatore atletico: richieste di scheda da verificare e schede accettate senza PDF (le vede chi ha la sezione in lettura o scrittura) */
-  if(me.admin||['r','w'].includes((me.perms||{})['preparatore-atletico']))unsubs.push(onSnapshot(collection(db,'preparatoreAtletico'),sn=>{paN=sn.docs.filter(d=>{const x=d.data();return x.completa&&(x.stato==='attesa'||(x.stato==='accettata'&&!x.scheda))}).length;render()},()=>{paN=0}));
+  if(me.admin||['r','w'].includes((me.perms||{})['preparatore-atletico']))unsubs.push(onSnapshot(collection(db,'preparatoreAtletico'),sn=>{paN=sn.docs.filter(d=>{const x=d.data();return x.completa&&(x.stato==='attesa'||(x.stato==='accettata'&&!x.scheda))}).length;paRicN=(me.admin||(me.perms||{})['preparatore-atletico']==='w')?sn.docs.filter(d=>{const x=d.data();return x.completa&&x.stato!=='rifiutata'&&(+x.importo>0)&&x.ricevuta&&!x.ricNum}).length:0;render()},()=>{paN=0;paRicN=0}));
   /* cassetta medica: articoli scaduti, in scadenza o sotto la quantità minima */
   if(me.admin||['r','w'].includes((me.perms||{})['cassetta-medica']))unsubs.push(onSnapshot(collection(db,'sections','cassetta-medica','items'),sn=>{cassN=cassProblemi(sn.docs.map(d=>({id:d.id,...d.data()})));render()},()=>{cassN=0}));
   /* bonifici degli atleti (interni) caricati e ancora da verificare */
@@ -381,6 +381,7 @@ function alertsHtml(){
   if(me.admin&&modN)a.push(['Atleti',modN+(modN===1?' modifica dei dati di un atleta da rivedere':' modifiche dei dati degli atleti da rivedere')]);
   if(perm('Ordini')!=='n'&&ordN)a.push(['Ordini',ordN+(ordN===1?' ordine da gestire (nuovo o con bonifico da verificare)':' ordini da gestire (nuovi o con bonifico da verificare)')]);
   if(perm('Preparatore atletico')!=='n'&&paN)a.push(['Preparatore atletico',paN+(paN===1?' richiesta di scheda da gestire (da verificare o senza PDF)':' richieste di scheda da gestire (da verificare o senza PDF)')]);
+  if(perm('Preparatore atletico')!=='n'&&paRicN)a.push(['Preparatore atletico',paRicN+(paRicN===1?' ricevuta ASD da emettere (l’atleta ha caricato il pagamento)':' ricevute ASD da emettere (gli atleti hanno caricato il pagamento)')]);
   if(perm('Cassetta medica')!=='n'&&cassN)a.push(['Cassetta medica',cassN+(cassN===1?' articolo scaduto, in scadenza o sotto la quantità minima':' articoli scaduti, in scadenza o sotto la quantità minima')]);
   if(me.admin&&bkDaFare())a.push(['Backup',bk===null?'Nessun backup eseguito finora':'Ultimo backup '+giorniDa(bk)+' giorni fa']);
   const ric=me.admin?ricTot():0;
@@ -397,7 +398,7 @@ function tile(s){
     nt=k==='atleti'?(items.atleti||[]).filter(testDaFare).length:0,
     ne=k==='eventi'?(items.eventi||[]).filter(e=>eventoInScadenza(e)).length:0,
     ntes=k==='tessere'?(items.tessere||[]).filter(tesseraAlert).length:0,
-    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,npa=k==='preparatore-atletico'?paN:0,nca=k==='cassetta-medica'?cassN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
+    nm=k==='atleti'&&me.admin?modN:0,no=k==='ordini'?ordN:0,npa=k==='preparatore-atletico'?paN:0,npr=k==='preparatore-atletico'?paRicN:0,nca=k==='cassetta-medica'?cassN:0,nes=k==='eventi'?esN:0,nbv=k==='eventi'?bvN:0,nsc=k==='documenti-in-scadenza'?n:0;
   if(nsc)pills.push(['',nsc+' in scadenza']);
   if(ntes)pills.push(['',ntes+' in scadenza']);
   if(ne)pills.push(['',ne+' in scadenza']);
@@ -406,6 +407,7 @@ function tile(s){
   if(nca)pills.push(['am',nca+' da controllare']);
   if(no)pills.push(['am',no+(no===1?' nuovo ordine':' nuovi ordini')]);
   if(npa)pills.push(['am',npa+' da gestire']);
+  if(npr)pills.push(['am',npr+(npr===1?' ricevuta da emettere':' ricevute da emettere')]);
   if(nbv)pills.push(['am',nbv+(nbv===1?' bonifico da verificare':' bonifici da verificare')]);
   if(nes)pills.push(['am',nes+(nes===1?' iscrizione esterna da confermare':' iscrizioni esterne da confermare')]);
   if(ver)pills.push(['am',ver+' da verificare']);
